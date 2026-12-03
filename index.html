@@ -1284,7 +1284,7 @@ async function sessionAction(action) {
     } catch (e) { /* penyimpanan tidak tersedia */ }
     if (action === "start") {
       $("sessLabel").value = "";
-      setSessMsg(`Sesi “${state.active ? state.active.label : label}” dimulai. Data berikutnya dari ESP32 diberi label ini.`, "ok");
+      setSessMsg(`Sesi “${state.active ? state.active.label : label}” dimulai. ESP32 mengirim data setiap 5 detik selama 15 menit pertama, lalu setiap 15 detik.`, "ok");
     } else {
       setSessMsg("Sesi diakhiri. Data berikutnya tidak berlabel sampai sesi baru dimulai.", "ok");
     }
