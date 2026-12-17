@@ -6,8 +6,12 @@ Sensors:
   - Pressure: Wisner WPT-83G (0.5-4.5V, -100 to +100 kPa) via ADS1115 (0x48, A0, divider 5:1)
   - O2:       DFRobot EOxygen Sensor I2C (address 0x73 / E_OXYGEN_ADDRESS_3)
   - Temp/RH:  SHT31 I2C (address 0x44)
+Output:
+  - Google Apps Script (POST data & GET ?action=esp32state)
+  - Local JSON (/tmp/respiro_latest.json) untuk GUI Tkinter 5 inch
 """
 
+import json
 import math
 import time
 from datetime import datetime, timezone
@@ -20,6 +24,7 @@ GOOGLE_SCRIPT_URL = (
     "https://script.google.com/macros/s/"
     "AKfycbwWKTKMs-cY_IhsWdWRIninFB2lxziJbZUIuzR9NTB4F-pGXuTUNPjMVElwWI-8yUwt0w/exec"
 )
+LATEST_DATA_FILE = "/tmp/respiro_latest.json"
 
 # ==================== HARDWARE CONFIGURATION ====================
 I2C_BUS_NUM = 1
@@ -123,7 +128,6 @@ class SHT31Driver:
 
 
 class DFRobotEOxygenDriver:
-    # Register pembacaan konsentrasi O2 (DFRobot_EOxygenSensor_I2C)
     OXYGEN_DATA_REGISTER = 0x03
 
     def __init__(self, bus: smbus2.SMBus, address: int = 0x73):
@@ -132,17 +136,14 @@ class DFRobotEOxygenDriver:
 
     def read_concentration(self) -> float:
         data = self.bus.read_i2c_block_data(self.address, self.OXYGEN_DATA_REGISTER, 3)
-        # Format DFRobot: integer + fractional/100
         return float(data[0]) + (float(data[1]) / 10.0) + (float(data[2]) / 100.0)
 
 
 class ADS1115Driver:
-    # Register
     REG_CONVERSION = 0x00
     REG_CONFIG = 0x01
-    # Gain 4x: +-1.024 V (1 LSB = 1.024 / 32768 V)
     FS_VOLTAGE = 1.024
-    # Single-shot, channel A0 (MUX=100), PGA=011 (+-1.024V), MODE=1, DR=100 (128SPS), comp off
+    # Single-shot, channel A0, PGA=011 (+-1.024V), MODE=1, DR=100 (128SPS), comp off
     CONFIG_SINGLE_A0_GAIN4_128SPS = 0xC783
 
     def __init__(self, bus: smbus2.SMBus, address: int = 0x48):
@@ -157,7 +158,7 @@ class ADS1115Driver:
             self.REG_CONFIG,
             [(config >> 8) & 0xFF, config & 0xFF],
         )
-        time.sleep(0.009)  # ~1/128 s
+        time.sleep(0.009)
         raw = self.bus.read_i2c_block_data(self.address, self.REG_CONVERSION, 2)
         val = (raw[0] << 8) | raw[1]
         if val & 0x8000:
@@ -168,7 +169,7 @@ class ADS1115Driver:
         return counts * (self.FS_VOLTAGE / 32768.0)
 
 
-# ==================== STATE CONTAINER ====================
+# ==================== MAIN NODE ====================
 class RespirometerNode:
     def __init__(self):
         self.bus = smbus2.SMBus(I2C_BUS_NUM)
@@ -499,6 +500,25 @@ class RespirometerNode:
             self.temp_corrected_c = math.nan
             self.rh_corrected_pct = math.nan
 
+    # -------------------- LOCAL JSON FOR GUI --------------------
+    def save_latest_for_gui(self):
+        status = {
+            "sample": self.sample_counter,
+            "co2_ppm": fmt_num(self.fresh_co2_ppm(), 1),
+            "co2_fresh": self.co2_is_fresh(),
+            "o2_pct": fmt_num(self.oxygen_corrected_pct, 2),
+            "temp_c": fmt_num(self.temp_corrected_c, 2),
+            "rh_pct": fmt_num(self.rh_corrected_pct, 1),
+            "pressure_kpa": fmt_num(self.pressure_corrected_kpa, 1),
+            "session_active": self.remote_session_active,
+            "updated_at": datetime.now().strftime("%H:%M:%S"),
+        }
+        try:
+            with open(LATEST_DATA_FILE, "w") as f:
+                json.dump(status, f)
+        except Exception as e:
+            print(f"[GUI JSON] Write error: {e}")
+
     # -------------------- CLOUD & SESSION --------------------
     def make_payload(self) -> dict:
         co2_fresh = self.fresh_co2_ppm()
@@ -620,6 +640,7 @@ class RespirometerNode:
                 self.read_i2c_sensors()
                 self.read_pressure()
                 self.read_co2_uart()
+                self.save_latest_for_gui()
                 self.print_summary()
 
             if (not self.session_poll_attempted) or (now - self.last_session_poll >= SESSION_POLL_INTERVAL_S):
