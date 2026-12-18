@@ -194,6 +194,8 @@ label.field input { color: var(--ink); background: var(--bg); border: 1px solid 
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--accent); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn.danger { color: #b42318; border-color: #b42318; }
+[data-theme="dark"] .btn.danger { color: #fca5a5; border-color: #f87171; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -390,6 +392,7 @@ table.data tbody tr:hover { background: var(--bg); }
             <div class="dl-row">
               <label class="field sess-pick">Sesi <select id="dlSession"><option value="">Pilih sesi…</option></select></label>
               <button type="button" class="btn primary" id="dlSessionBtn">Unduh sesi</button>
+              <button type="button" class="btn danger" id="dlDeleteSessionBtn">Hapus sesi</button>
             </div>
           </div>
           <div class="dl-block">
@@ -673,8 +676,13 @@ function demoAdmin(req) {
   } else if (req.action === "stop") {
     if (!demoActive) return reply(false, { error: "Tidak ada sesi yang sedang aktif." }).then((d) => { throw new Error(d.error); });
     close();
+  } else if (req.action === "deleteSession") {
+    const idx = demoSessions.findIndex((x) => x.id === req.sessionId);
+    if (idx < 0) return reply(false, { error: "Sesi tidak ditemukan." }).then((d) => { throw new Error(d.error); });
+    if (demoActive && demoActive.id === req.sessionId) return reply(false, { error: "Sesi yang masih aktif tidak dapat dihapus." }).then((d) => { throw new Error(d.error); });
+    demoSessions.splice(idx, 1);
   }
-  return reply(true, { active: demoActive, sessions: demoSessions.map((x) => ({ ...x })) });
+  return reply(true, { active: demoActive, sessions: demoSessions.map((x) => ({ ...x })), deletedRows: 0 });
 }
 function demoApi(p) {
   if (p.action === "sessions") {
@@ -1407,6 +1415,52 @@ $("dlSessionBtn").addEventListener("click", () => {
   const slug = s.label.replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "sesi";
   downloadFromSheet(s.start, s.end ?? Date.now(), `respirometer_${slug}_${fileStamp(s.start)}.csv`);
 });
+async function deleteSelectedSession() {
+  const s = findSession($("dlSession").value);
+  if (!s) { setDlStatus("Pilih sesi yang akan dihapus.", "error"); return; }
+  if (s.end == null || (state.active && state.active.id === s.id)) {
+    setDlStatus("Sesi yang masih aktif tidak dapat dihapus. Akhiri sesi terlebih dahulu.", "error");
+    return;
+  }
+
+  const pin = $("sessPin").value.trim();
+  if (!pin) {
+    setDlStatus("Masukkan PIN administrator pada bagian Pengelolaan Sesi terlebih dahulu.", "error");
+    $("sessPin").focus();
+    return;
+  }
+
+  const message = `HAPUS SESI SECARA PERMANEN?\n\nLabel: ${s.label}\nMulai: ${dfFull.format(s.start)}\nSelesai: ${dfFull.format(s.end)}\n\nSeluruh baris pengukuran dengan label dan waktu dalam sesi ini serta catatan sesinya akan dihapus dari Google Sheets. Tindakan ini tidak dapat dibatalkan.\n\nLanjutkan?`;
+  if (!window.confirm(message)) return;
+
+  const btn = $("dlDeleteSessionBtn");
+  btn.disabled = true;
+  setDlStatus(`Menghapus sesi “${s.label}”…`);
+  try {
+    const d = await adminPost({ action: "deleteSession", pin, sessionId: s.id });
+    state.sessions = (d.sessions || []).slice().sort((a, b) => a.start - b.start);
+    state.active = d.active || null;
+    state.sessionsAt = Date.now();
+    $("dlSession").value = "";
+
+    if (state.view.mode === "session" && state.view.sessionId === s.id) {
+      state.view = { mode: "rolling", hours: 24, start: null, end: null };
+      $("viewSession").value = "";
+      document.querySelectorAll("#rangeSeg button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.hours) === 24)));
+      $("customBox").hidden = true;
+    }
+
+    await refresh(true);
+    renderSession();
+    setDlStatus(`Sesi “${s.label}” berhasil dihapus. ${fmt(Number(d.deletedRows || 0), 0)} baris data pengukuran dihapus dari Google Sheets.`, "ok");
+  } catch (e) {
+    setDlStatus(`Penghapusan gagal. ${e.message}`, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("dlDeleteSessionBtn").addEventListener("click", deleteSelectedSession);
+
 $("dlAll").addEventListener("click", () => {
   downloadFromSheet(null, null, `respirometer_semua-data_${fileStamp(Date.now())}.csv`);
 });
