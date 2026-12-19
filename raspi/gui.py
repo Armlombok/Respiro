@@ -5,7 +5,11 @@ Membaca data real-time dari /tmp/respiro_latest.json
 """
 
 import json
+import math
+import os
+import time
 import tkinter as tk
+from collections import deque
 from datetime import datetime
 
 DATA_FILE = "/tmp/respiro_latest.json"
@@ -59,6 +63,14 @@ ACCENT_RH = "#60A5FA"
 ACCENT_PRESS = "#C084FC"
 COLOR_WARN = "#F87171"
 COLOR_OK = "#22C55E"
+GRAPH_SECONDS = 3600
+SENSORS = {
+    "CO₂": ("co2_ppm", "ppm", ACCENT_CO2),
+    "O₂": ("o2_pct", "% vol", ACCENT_O2),
+    "Suhu": ("temp_c", "°C", ACCENT_TEMP),
+    "RH": ("rh_pct", "% RH", ACCENT_RH),
+    "Tekanan": ("pressure_kpa", "kPa", ACCENT_PRESS),
+}
 
 
 class RespiroGUI:
@@ -68,6 +80,8 @@ class RespiroGUI:
         self.root.configure(bg=BG_MAIN)
         self.root.geometry("800x480")
         self.root.attributes("-fullscreen", True)
+        self.minimized = False
+        self.root.bind("<Map>", self.restore_fullscreen)
 
         # Tekan ESC untuk keluar dari mode fullscreen
         self.root.bind("<Escape>", lambda e: self.root.attributes("-fullscreen", False))
@@ -75,6 +89,10 @@ class RespiroGUI:
         self.root.bind("q", lambda e: self.root.destroy())
 
         self.qr_panel = None
+        self.graph_panel = None
+        self.history = deque(maxlen=3600)
+        self.last_data_version = None
+        self.graph_sensor = tk.StringVar(value="CO₂")
         self.build_ui()
         self.update_data()
 
@@ -110,6 +128,12 @@ class RespiroGUI:
             pady=4,
         )
         self.lbl_session.pack(side="right")
+
+        tk.Button(
+            header, text="—", command=self.minimize,
+            font=("DejaVu Sans", 12, "bold"), fg=TEXT_WHITE,
+            bg="#334155", relief="flat", padx=10,
+        ).pack(side="right", padx=(0, 8))
 
         # ---- LABEL SESI ----
         session_bar = tk.Frame(self.root, bg=BG_CARD)
@@ -158,7 +182,7 @@ class RespiroGUI:
 
         # ---- FOOTER ----
         footer = tk.Frame(self.root, bg=BG_MAIN, height=34)
-        footer.pack(fill="x", padx=16, pady=(4, 10))
+        footer.pack(side="bottom", fill="x", padx=16, pady=(4, 8), before=grid)
 
         self.lbl_status = tk.Label(
             footer,
@@ -181,6 +205,115 @@ class RespiroGUI:
             padx=14,
             pady=5,
         ).pack(side="right")
+
+        tk.Button(
+            footer, text="GRAFIK", command=self.show_graph,
+            font=("DejaVu Sans", 11, "bold"), fg=BG_MAIN,
+            bg=ACCENT_O2, relief="flat", padx=14, pady=5,
+        ).pack(side="right", padx=6)
+
+    def minimize(self):
+        self.minimized = True
+        self.root.attributes("-fullscreen", False)
+        self.root.after(100, self.root.iconify)
+
+    def restore_fullscreen(self, event):
+        if event.widget is self.root and self.minimized:
+            self.minimized = False
+            self.root.after_idle(lambda: self.root.attributes("-fullscreen", True))
+
+    def show_graph(self):
+        if self.graph_panel is not None:
+            return
+        panel = tk.Frame(self.root, bg=BG_MAIN)
+        self.graph_panel = panel
+        panel.place(x=0, y=0, relwidth=1, relheight=1)
+        tk.Label(panel, text="GRAFIK SENSOR LANGSUNG", font=("DejaVu Sans", 16, "bold"),
+                 fg=TEXT_WHITE, bg=BG_MAIN).pack(pady=(8, 2))
+        choices = tk.Frame(panel, bg=BG_MAIN)
+        choices.pack(fill="x", padx=8)
+        for name in SENSORS:
+            tk.Radiobutton(choices, text=name, variable=self.graph_sensor, value=name,
+                           command=self.draw_graph, indicatoron=False,
+                           bg=BG_CARD, fg=TEXT_WHITE, selectcolor="#475569",
+                           activebackground="#475569", activeforeground=TEXT_WHITE,
+                           font=("DejaVu Sans", 10, "bold"), padx=8, pady=5).pack(side="left", expand=True, fill="x", padx=2)
+        self.graph_canvas = tk.Canvas(panel, bg=BG_CARD, highlightthickness=0)
+        self.graph_canvas.pack(fill="both", expand=True, padx=14, pady=6)
+        self.graph_canvas.bind("<Configure>", lambda event: self.draw_graph())
+        tk.Label(panel, text="Data sejak GUI dibuka • maksimal 1 jam • tanpa internet",
+                 fg=TEXT_MUTED, bg=BG_MAIN, font=("DejaVu Sans", 9)).pack()
+        tk.Button(panel, text="KEMBALI KE MONITOR", command=self.close_graph,
+                  bg=ACCENT_O2, fg=BG_MAIN, relief="flat", padx=16, pady=5,
+                  font=("DejaVu Sans", 11, "bold")).pack(pady=(4, 8))
+        self.draw_graph()
+
+    def close_graph(self):
+        if self.graph_panel is not None:
+            self.graph_panel.destroy()
+            self.graph_panel = None
+
+    def record_sample(self, data, version):
+        if version == self.last_data_version:
+            return
+        self.last_data_version = version
+        values = {}
+        for name, (key, _, _) in SENSORS.items():
+            try:
+                value = float(data.get(key, ""))
+                if not math.isfinite(value) or (name == "CO₂" and not data.get("co2_fresh", False)):
+                    value = None
+            except (TypeError, ValueError):
+                value = None
+            values[name] = value
+        now = time.monotonic()
+        self.history.append((now, values))
+        while self.history and now - self.history[0][0] > GRAPH_SECONDS:
+            self.history.popleft()
+
+    def draw_graph(self):
+        if self.graph_panel is None:
+            return
+        canvas = self.graph_canvas
+        canvas.delete("all")
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        if width < 100 or height < 100:
+            return
+        sensor = self.graph_sensor.get()
+        _, unit, color = SENSORS[sensor]
+        now = time.monotonic()
+        points = [(t, vals[sensor]) for t, vals in self.history if now - t <= GRAPH_SECONDS]
+        valid = [v for _, v in points if v is not None]
+        if not valid:
+            canvas.create_text(width / 2, height / 2, text="Menunggu data sensor yang valid…", fill=TEXT_MUTED)
+            return
+        left, right, top, bottom = 70, width - 16, 22, height - 35
+        low, high = min(valid), max(valid)
+        padding = (high - low) * 0.1 if high != low else max(abs(high) * 0.05, 1)
+        low -= padding
+        high += padding
+        start = points[0][0]
+        span = max(now - start, 1)
+        for i in range(3):
+            y = top + (bottom - top) * i / 2
+            value = high - (high - low) * i / 2
+            canvas.create_line(left, y, right, y, fill="#475569")
+            canvas.create_text(left - 6, y, text=f"{value:.2f}", anchor="e", fill=TEXT_MUTED)
+        canvas.create_text(left, 7, text=f"{sensor} ({unit})", anchor="nw", fill=color)
+        canvas.create_text(left, height - 8, text=f"-{span / 60:.1f} menit", anchor="sw", fill=TEXT_MUTED)
+        canvas.create_text(right, height - 8, text="sekarang", anchor="se", fill=TEXT_MUTED)
+        previous = None
+        for t, value in points:
+            if value is None:
+                previous = None
+                continue
+            x = left + (t - start) / span * (right - left)
+            y = bottom - (value - low) / (high - low) * (bottom - top)
+            if previous and t - previous[2] <= 3:
+                canvas.create_line(previous[0], previous[1], x, y, fill=color, width=2)
+            else:
+                canvas.create_oval(x-2, y-2, x+2, y+2, fill=color, outline=color)
+            previous = (x, y, t)
 
     def show_dashboard_qr(self):
         if self.qr_panel is not None:
@@ -275,7 +408,12 @@ class RespiroGUI:
 
         try:
             with open(DATA_FILE, "r") as f:
+                version = os.fstat(f.fileno()).st_mtime_ns
                 data = json.load(f)
+
+            self.record_sample(data, version)
+            if self.graph_panel is not None:
+                self.draw_graph()
 
             co2 = data.get("co2_ppm") or "--"
             co2_fresh = data.get("co2_fresh", False)
