@@ -7,11 +7,13 @@ Membaca data real-time dari /tmp/respiro_latest.json
 import json
 import math
 import os
+import queue
 import sys
+import threading
 import time
 import tkinter as tk
-from collections import deque
 from datetime import datetime
+import requests
 
 DATA_FILE = "/tmp/respiro_latest.json"
 REFRESH_MS = 1000  # Update tampilan setiap 1 detik
@@ -65,13 +67,18 @@ ACCENT_RH = "#60A5FA"
 ACCENT_PRESS = "#C084FC"
 COLOR_WARN = "#F87171"
 COLOR_OK = "#22C55E"
-GRAPH_SECONDS = 3600
+GRAPH_API_URL = (
+    "https://script.google.com/macros/s/"
+    "AKfycbwWKTKMs-cY_IhsWdWRIninFB2lxziJbZUIuzR9NTB4F-pGXuTUNPjMVElwWI-8yUwt0w/exec"
+)
+GRAPH_REFRESH_SECONDS = 10
+GRAPH_GAP_SECONDS = 90
 SENSORS = {
-    "CO₂": ("co2_ppm", "ppm", ACCENT_CO2),
-    "O₂": ("o2_pct", "% vol", ACCENT_O2),
-    "Suhu": ("temp_c", "°C", ACCENT_TEMP),
-    "RH": ("rh_pct", "% RH", ACCENT_RH),
-    "Tekanan": ("pressure_kpa", "kPa", ACCENT_PRESS),
+    "CO₂": (1, "ppm", ACCENT_CO2),
+    "O₂": (2, "% vol", ACCENT_O2),
+    "Suhu": (3, "°C", ACCENT_TEMP),
+    "RH": (4, "% RH", ACCENT_RH),
+    "Tekanan": (5, "kPa", ACCENT_PRESS),
 }
 
 
@@ -92,16 +99,23 @@ class RespiroGUI:
 
         self.qr_panel = None
         self.graph_panel = None
-        self.history = deque(maxlen=3600)
-        self.last_data_version = None
+        self.history = []
+        self.graph_results = queue.Queue()
+        self.graph_generation = 0
+        self.graph_fetching = False
+        self.graph_next_fetch = 0
+        self.graph_status_text = "Menunggu data Google Sheets…"
+        self.graph_truncated = False
         self.gui_path = os.path.abspath(__file__)
         with open(self.gui_path, "rb") as source:
             self.running_source = source.read()
         self.last_update_error = None
         self.graph_sensor = tk.StringVar(value="CO₂")
+        self.graph_hours = tk.IntVar(value=24)
         self.build_ui()
         self.update_data()
         self.root.after(UPDATE_CHECK_MS, self.check_gui_update)
+        self.root.after(1000, self.poll_graph)
 
     def check_gui_update(self):
         try:
@@ -251,7 +265,7 @@ class RespiroGUI:
         panel = tk.Frame(self.root, bg=BG_MAIN)
         self.graph_panel = panel
         panel.place(x=0, y=0, relwidth=1, relheight=1)
-        tk.Label(panel, text="GRAFIK SENSOR LANGSUNG", font=("DejaVu Sans", 16, "bold"),
+        tk.Label(panel, text="GRAFIK GOOGLE SHEETS", font=("DejaVu Sans", 16, "bold"),
                  fg=TEXT_WHITE, bg=BG_MAIN).pack(pady=(8, 2))
         choices = tk.Frame(panel, bg=BG_MAIN)
         choices.pack(fill="x", padx=8)
@@ -261,38 +275,94 @@ class RespiroGUI:
                            bg=BG_CARD, fg=TEXT_WHITE, selectcolor="#475569",
                            activebackground="#475569", activeforeground=TEXT_WHITE,
                            font=("DejaVu Sans", 10, "bold"), padx=8, pady=5).pack(side="left", expand=True, fill="x", padx=2)
+        ranges = tk.Frame(panel, bg=BG_MAIN)
+        ranges.pack(fill="x", padx=8, pady=(3, 0))
+        for hours, label in ((1, "1 jam"), (6, "6 jam"), (24, "24 jam"), (72, "3 hari"), (168, "7 hari")):
+            tk.Radiobutton(ranges, text=label, variable=self.graph_hours, value=hours,
+                           command=self.change_graph_range, indicatoron=False,
+                           bg=BG_CARD, fg=TEXT_WHITE, selectcolor="#475569",
+                           activebackground="#475569", activeforeground=TEXT_WHITE,
+                           font=("DejaVu Sans", 9), pady=3).pack(side="left", expand=True, fill="x", padx=2)
         self.graph_canvas = tk.Canvas(panel, bg=BG_CARD, highlightthickness=0)
         self.graph_canvas.pack(fill="both", expand=True, padx=14, pady=6)
         self.graph_canvas.bind("<Configure>", lambda event: self.draw_graph())
-        tk.Label(panel, text="Data sejak GUI dibuka • maksimal 1 jam • tanpa internet",
-                 fg=TEXT_MUTED, bg=BG_MAIN, font=("DejaVu Sans", 9)).pack()
+        self.graph_status = tk.Label(panel, text=self.graph_status_text,
+                                     fg=TEXT_MUTED, bg=BG_MAIN, font=("DejaVu Sans", 9))
+        self.graph_status.pack()
         tk.Button(panel, text="KEMBALI KE MONITOR", command=self.close_graph,
                   bg=ACCENT_O2, fg=BG_MAIN, relief="flat", padx=16, pady=5,
                   font=("DejaVu Sans", 11, "bold")).pack(pady=(4, 8))
         self.draw_graph()
+        self.graph_next_fetch = 0
 
     def close_graph(self):
         if self.graph_panel is not None:
             self.graph_panel.destroy()
             self.graph_panel = None
 
-    def record_sample(self, data, version):
-        if version == self.last_data_version:
-            return
-        self.last_data_version = version
-        values = {}
-        for name, (key, _, _) in SENSORS.items():
-            try:
-                value = float(data.get(key, ""))
-                if not math.isfinite(value) or (name == "CO₂" and not data.get("co2_fresh", False)):
-                    value = None
-            except (TypeError, ValueError):
-                value = None
-            values[name] = value
-        now = time.monotonic()
-        self.history.append((now, values))
-        while self.history and now - self.history[0][0] > GRAPH_SECONDS:
-            self.history.popleft()
+    def change_graph_range(self):
+        self.graph_generation += 1
+        self.history = []
+        self.graph_truncated = False
+        self.graph_status_text = "Memuat data Google Sheets…"
+        self.graph_status.config(text=self.graph_status_text)
+        self.graph_next_fetch = 0
+        self.draw_graph()
+
+    def fetch_graph(self, generation, start_ms, since_ms):
+        try:
+            params = {"since": since_ms} if since_ms is not None else {"start": start_ms}
+            response = requests.get(GRAPH_API_URL, params=params, timeout=15)
+            response.raise_for_status()
+            data = response.json()
+            if not isinstance(data, dict) or not data.get("ok") or not isinstance(data.get("rows"), list):
+                raise ValueError("Respons Google Sheets tidak valid")
+            rows = []
+            for row in data["rows"]:
+                if not isinstance(row, list) or len(row) < 6:
+                    raise ValueError("Format baris Google Sheets tidak valid")
+                timestamp = float(row[0]) / 1000
+                if not math.isfinite(timestamp):
+                    raise ValueError("Waktu pengukuran tidak valid")
+                values = {}
+                for name, (index, _, _) in SENSORS.items():
+                    try:
+                        value = float(row[index]) if row[index] is not None and row[index] != "" else None
+                        values[name] = value if value is not None and math.isfinite(value) else None
+                    except (TypeError, ValueError):
+                        values[name] = None
+                rows.append((timestamp, values))
+            self.graph_results.put((generation, rows, bool(data.get("truncated")), None))
+        except (requests.RequestException, ValueError, TypeError, OverflowError) as error:
+            self.graph_results.put((generation, None, False, str(error)))
+
+    def poll_graph(self):
+        try:
+            while True:
+                generation, rows, truncated, error = self.graph_results.get_nowait()
+                self.graph_fetching = False
+                if generation != self.graph_generation:
+                    continue
+                if error:
+                    self.graph_status_text = "Gagal memperbarui Google Sheets; data terakhir ditampilkan."
+                else:
+                    self.graph_truncated = self.graph_truncated or truncated
+                    self.history.extend(rows)
+                    cutoff = time.time() - self.graph_hours.get() * 3600
+                    self.history = [row for row in self.history if row[0] >= cutoff]
+                    self.graph_status_text = ("Data terpotong oleh server • " if self.graph_truncated else "Google Sheets • ") + datetime.now().strftime("diperbarui %H:%M:%S")
+                if self.graph_panel is not None:
+                    self.graph_status.config(text=self.graph_status_text, fg=COLOR_WARN if error or self.graph_truncated else TEXT_MUTED)
+                    self.draw_graph()
+        except queue.Empty:
+            pass
+        if self.graph_panel is not None and not self.graph_fetching and time.monotonic() >= self.graph_next_fetch:
+            self.graph_fetching = True
+            self.graph_next_fetch = time.monotonic() + GRAPH_REFRESH_SECONDS
+            cutoff = int((time.time() - self.graph_hours.get() * 3600) * 1000)
+            since = int(self.history[-1][0] * 1000) if self.history else None
+            threading.Thread(target=self.fetch_graph, args=(self.graph_generation, cutoff, since), daemon=True).start()
+        self.root.after(1000, self.poll_graph)
 
     def draw_graph(self):
         if self.graph_panel is None:
@@ -304,26 +374,26 @@ class RespiroGUI:
             return
         sensor = self.graph_sensor.get()
         _, unit, color = SENSORS[sensor]
-        now = time.monotonic()
-        points = [(t, vals[sensor]) for t, vals in self.history if now - t <= GRAPH_SECONDS]
+        now = time.time()
+        start = now - self.graph_hours.get() * 3600
+        points = [(t, vals[sensor]) for t, vals in self.history if start <= t <= now]
         valid = [v for _, v in points if v is not None]
         if not valid:
-            canvas.create_text(width / 2, height / 2, text="Menunggu data sensor yang valid…", fill=TEXT_MUTED)
+            canvas.create_text(width / 2, height / 2, text="Tidak ada data sensor yang valid pada rentang ini", fill=TEXT_MUTED)
             return
         left, right, top, bottom = 70, width - 16, 22, height - 35
         low, high = min(valid), max(valid)
         padding = (high - low) * 0.1 if high != low else max(abs(high) * 0.05, 1)
         low -= padding
         high += padding
-        start = points[0][0]
-        span = max(now - start, 1)
+        span = self.graph_hours.get() * 3600
         for i in range(3):
             y = top + (bottom - top) * i / 2
             value = high - (high - low) * i / 2
             canvas.create_line(left, y, right, y, fill="#475569")
             canvas.create_text(left - 6, y, text=f"{value:.2f}", anchor="e", fill=TEXT_MUTED)
         canvas.create_text(left, 7, text=f"{sensor} ({unit})", anchor="nw", fill=color)
-        canvas.create_text(left, height - 8, text=f"-{span / 60:.1f} menit", anchor="sw", fill=TEXT_MUTED)
+        canvas.create_text(left, height - 8, text=datetime.fromtimestamp(start).strftime("%d/%m %H:%M"), anchor="sw", fill=TEXT_MUTED)
         canvas.create_text(right, height - 8, text="sekarang", anchor="se", fill=TEXT_MUTED)
         previous = None
         for t, value in points:
@@ -332,7 +402,7 @@ class RespiroGUI:
                 continue
             x = left + (t - start) / span * (right - left)
             y = bottom - (value - low) / (high - low) * (bottom - top)
-            if previous and t - previous[2] <= 3:
+            if previous and t - previous[2] <= GRAPH_GAP_SECONDS:
                 canvas.create_line(previous[0], previous[1], x, y, fill=color, width=2)
             else:
                 canvas.create_oval(x-2, y-2, x+2, y+2, fill=color, outline=color)
@@ -431,12 +501,7 @@ class RespiroGUI:
 
         try:
             with open(DATA_FILE, "r") as f:
-                version = os.fstat(f.fileno()).st_mtime_ns
                 data = json.load(f)
-
-            self.record_sample(data, version)
-            if self.graph_panel is not None:
-                self.draw_graph()
 
             co2 = data.get("co2_ppm") or "--"
             co2_fresh = data.get("co2_fresh", False)
