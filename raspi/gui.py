@@ -7,6 +7,7 @@ Membaca data real-time dari /tmp/respiro_latest.json
 import json
 import math
 import os
+import sys
 import time
 import tkinter as tk
 from collections import deque
@@ -14,6 +15,7 @@ from datetime import datetime
 
 DATA_FILE = "/tmp/respiro_latest.json"
 REFRESH_MS = 1000  # Update tampilan setiap 1 detik
+UPDATE_CHECK_MS = 5000
 DASHBOARD_URL = "https://armlombok.github.io/Respiro/"
 
 # QR Code statis untuk URL di atas (ECC M).
@@ -92,9 +94,30 @@ class RespiroGUI:
         self.graph_panel = None
         self.history = deque(maxlen=3600)
         self.last_data_version = None
+        self.gui_path = os.path.abspath(__file__)
+        with open(self.gui_path, "rb") as source:
+            self.running_source = source.read()
+        self.last_update_error = None
         self.graph_sensor = tk.StringVar(value="CO₂")
         self.build_ui()
         self.update_data()
+        self.root.after(UPDATE_CHECK_MS, self.check_gui_update)
+
+    def check_gui_update(self):
+        try:
+            with open(self.gui_path, "rb") as source:
+                new_source = source.read()
+            if new_source != self.running_source:
+                compile(new_source, self.gui_path, "exec")
+                print("[GUI] Pembaruan ditemukan; memulai ulang GUI.", flush=True)
+                os.execv(sys.executable, [sys.executable, self.gui_path, *sys.argv[1:]])
+            self.last_update_error = None
+        except (OSError, SyntaxError, ValueError) as error:
+            message = str(error)
+            if message != self.last_update_error:
+                print(f"[GUI] Pembaruan belum dapat dimuat: {message}", flush=True)
+                self.last_update_error = message
+        self.root.after(UPDATE_CHECK_MS, self.check_gui_update)
 
     def build_ui(self):
         # ---- HEADER ----
