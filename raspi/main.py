@@ -7,12 +7,13 @@ Sensors:
   - O2:       DFRobot EOxygen Sensor I2C (address 0x73 / E_OXYGEN_ADDRESS_3)
   - Temp/RH:  SHT31 I2C (address 0x44)
 Output:
-  - Google Apps Script (POST data & GET ?action=esp32state)
+  - Google Apps Script (POST data & GET ?action=sessions)
   - Local JSON (/tmp/respiro_latest.json) untuk GUI Tkinter 5 inch
 """
 
 import json
 import math
+import os
 import time
 from datetime import datetime, timezone
 import requests
@@ -239,6 +240,8 @@ class RespirometerNode:
         self.session_poll_attempted = False
         self.session_state_known = False
         self.remote_session_active = False
+        self.remote_session_label = ""
+        self.session_sync_ok = False
         self.sample_counter = 0
 
         self.co2_buffer = ""
@@ -511,11 +514,16 @@ class RespirometerNode:
             "rh_pct": fmt_num(self.rh_corrected_pct, 1),
             "pressure_kpa": fmt_num(self.pressure_corrected_kpa, 1),
             "session_active": self.remote_session_active,
+            "session_label": self.remote_session_label,
+            "session_known": self.session_state_known,
+            "session_sync_ok": self.session_sync_ok,
             "updated_at": datetime.now().strftime("%H:%M:%S"),
         }
         try:
-            with open(LATEST_DATA_FILE, "w") as f:
-                json.dump(status, f)
+            temp_file = LATEST_DATA_FILE + ".tmp"
+            with open(temp_file, "w", encoding="utf-8") as f:
+                json.dump(status, f, ensure_ascii=False)
+            os.replace(temp_file, LATEST_DATA_FILE)
         except Exception as e:
             print(f"[GUI JSON] Write error: {e}")
 
@@ -587,24 +595,49 @@ class RespirometerNode:
 
     def poll_remote_session_state(self):
         sep = "&" if "?" in GOOGLE_SCRIPT_URL else "?"
-        url = f"{GOOGLE_SCRIPT_URL}{sep}action=esp32state"
+        url = f"{GOOGLE_SCRIPT_URL}{sep}action=sessions"
+        self.session_sync_ok = False
+
         try:
             resp = self.session.get(url, timeout=HTTP_TIMEOUT_S, allow_redirects=True)
-            if resp.status_code == 200:
-                data = resp.json()
-                active_obj = data.get("active")
-                server_time = data.get("serverTime")
-                if server_time and isinstance(active_obj, dict) and active_obj.get("start"):
-                    self.remote_session_active = True
-                    self.session_elapsed_at_poll_s = (server_time - active_obj["start"]) / 1000.0
-                    self.session_state_received_at = time.monotonic()
-                    self.session_state_known = True
-                elif server_time and active_obj is None:
-                    self.remote_session_active = False
-                    self.session_elapsed_at_poll_s = 0.0
-                    self.session_state_received_at = time.monotonic()
-                    self.session_state_known = True
+            if resp.status_code != 200:
+                raise ValueError(f"HTTP {resp.status_code}")
+
+            data = resp.json()
+            if not isinstance(data, dict) or data.get("ok") is not True:
+                raise ValueError("Respons sesi tidak valid")
+            if "active" not in data:
+                raise ValueError("Field active tidak tersedia")
+
+            active_obj = data["active"]
+            server_time = data.get("serverTime")
+            if not isinstance(server_time, (int, float)) or not math.isfinite(server_time):
+                raise ValueError("serverTime tidak valid")
+
+            if active_obj is None:
+                active = False
+                label = ""
+                elapsed = 0.0
+            elif isinstance(active_obj, dict):
+                start_time = active_obj.get("start")
+                if not isinstance(start_time, (int, float)) or not math.isfinite(start_time):
+                    raise ValueError("Waktu mulai sesi tidak valid")
+                active = True
+                label = str(active_obj.get("label") or "Sesi tanpa nama")
+                elapsed = max(0.0, (server_time - start_time) / 1000.0)
+            else:
+                raise ValueError("Status active tidak valid")
+
+            # Terapkan status hanya setelah seluruh respons berhasil divalidasi.
+            self.remote_session_active = active
+            self.remote_session_label = label
+            self.session_elapsed_at_poll_s = elapsed
+            self.session_state_received_at = time.monotonic()
+            self.session_state_known = True
+            self.session_sync_ok = True
+
         except Exception as e:
+            # Pertahankan status terakhir agar gangguan jaringan tidak mereset sesi.
             print(f"[Session] Poll error: {e}")
 
     def is_fast_window(self) -> bool:

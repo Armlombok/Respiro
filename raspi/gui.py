@@ -10,6 +10,42 @@ from datetime import datetime
 
 DATA_FILE = "/tmp/respiro_latest.json"
 REFRESH_MS = 1000  # Update tampilan setiap 1 detik
+DASHBOARD_URL = "https://armlombok.github.io/Respiro/"
+
+# QR Code statis untuk URL di atas (ECC M).
+# Sudah dienkode saat pembuatan file; tidak perlu library QR/Pillow di Raspberry Pi.
+# Jika URL berubah, matriks ini juga harus dibuat ulang.
+DASHBOARD_QR = (
+    '11111110000001101001001111111',
+    '10000010110000111111001000001',
+    '10111010010111110000101011101',
+    '10111010010111100010001011101',
+    '10111010101110111011001011101',
+    '10000010011111011001001000001',
+    '11111110101010101010101111111',
+    '00000000011011101101100000000',
+    '10101010001100111110000010010',
+    '11100101001110101000111001001',
+    '01111111110011001100010010111',
+    '01000101010000000101001010010',
+    '11001011010010000101111001011',
+    '01100100100111001000111001001',
+    '10110110011010100010010111011',
+    '01001000000001110110100011010',
+    '01100010110010111100111001011',
+    '00100001111000101000111001101',
+    '10110110101101001100101000011',
+    '01000000001110010110111101010',
+    '10111110111110000111111110000',
+    '00000000111111001001100010111',
+    '11111110000010100101101011011',
+    '10000010000101100111100011010',
+    '10111010111100100000111110011',
+    '10111010001101101110100010111',
+    '10111010111000000110000111001',
+    '10000010000011111101101000010',
+    '11111110111001101101110010011',
+)
 
 # Palet warna (Dark Theme agar nyaman di layar 5 inch)
 BG_MAIN = "#0F172A"
@@ -38,6 +74,7 @@ class RespiroGUI:
         # Tekan Q untuk menutup aplikasi
         self.root.bind("q", lambda e: self.root.destroy())
 
+        self.qr_panel = None
         self.build_ui()
         self.update_data()
 
@@ -73,6 +110,23 @@ class RespiroGUI:
             pady=4,
         )
         self.lbl_session.pack(side="right")
+
+        # ---- LABEL SESI ----
+        session_bar = tk.Frame(self.root, bg=BG_CARD)
+        session_bar.pack(fill="x", padx=22, pady=(2, 2))
+        self.lbl_session_name = tk.Label(
+            session_bar,
+            text="Menunggu status sesi...",
+            font=("DejaVu Sans", 11, "bold"),
+            fg=TEXT_MUTED,
+            bg=BG_CARD,
+            anchor="w",
+            justify="left",
+            wraplength=720,
+            padx=12,
+            pady=5,
+        )
+        self.lbl_session_name.pack(side="left", fill="x", expand=True)
 
         # ---- GRID KARTU SENSOR (3 kolom atas, 2 kolom bawah) ----
         grid = tk.Frame(self.root, bg=BG_MAIN)
@@ -115,13 +169,71 @@ class RespiroGUI:
         )
         self.lbl_status.pack(side="left")
 
-        tk.Label(
+        tk.Button(
             footer,
-            text="[ESC: Window | Q: Keluar]",
-            font=("DejaVu Sans", 9),
-            fg="#64748B",
-            bg=BG_MAIN,
+            text="QR DASHBOARD",
+            command=self.show_dashboard_qr,
+            font=("DejaVu Sans", 11, "bold"),
+            fg=BG_MAIN,
+            bg=ACCENT_CO2,
+            activebackground="#7DD3FC",
+            relief="flat",
+            padx=14,
+            pady=5,
         ).pack(side="right")
+
+    def show_dashboard_qr(self):
+        if self.qr_panel is not None:
+            return
+
+        # Overlay pada layar yang sama; monitor tetap diperbarui di belakangnya.
+        panel = tk.Frame(self.root, bg=BG_MAIN)
+        self.qr_panel = panel
+        panel.place(x=0, y=0, relwidth=1, relheight=1)
+        panel.lift()
+
+        tk.Label(
+            panel, text="AKSES DASHBOARD RESPIROMETER",
+            font=("DejaVu Sans", 18, "bold"),
+            fg=TEXT_WHITE, bg=BG_MAIN,
+        ).pack(pady=(16, 5))
+
+        # Quiet zone 4 modul dan ukuran modul bulat agar mudah dipindai.
+        module_size = 7
+        border = 4
+        size = (len(DASHBOARD_QR) + 2 * border) * module_size
+        canvas = tk.Canvas(panel, width=size, height=size,
+                           bg="white", highlightthickness=0, bd=0)
+        canvas.pack(pady=6)
+        for y, row in enumerate(DASHBOARD_QR):
+            for x, dark in enumerate(row):
+                if dark == "1":
+                    left = (x + border) * module_size
+                    top = (y + border) * module_size
+                    canvas.create_rectangle(
+                        left, top, left + module_size, top + module_size,
+                        fill="black", outline="",
+                    )
+
+        tk.Label(
+            panel, text="Pindai dengan kamera ponsel",
+            font=("DejaVu Sans", 11), fg=TEXT_MUTED, bg=BG_MAIN,
+        ).pack(pady=(2, 0))
+        tk.Label(
+            panel, text=DASHBOARD_URL, font=("DejaVu Sans", 10),
+            fg=ACCENT_CO2, bg=BG_MAIN,
+        ).pack(pady=(0, 6))
+
+        tk.Button(
+            panel, text="KEMBALI KE MONITOR", command=self.close_dashboard_qr,
+            font=("DejaVu Sans", 12, "bold"), bg=ACCENT_CO2,
+            fg=BG_MAIN, relief="flat", padx=22, pady=7,
+        ).pack(pady=(3, 6))
+
+    def close_dashboard_qr(self):
+        if self.qr_panel is not None:
+            self.qr_panel.destroy()
+            self.qr_panel = None
 
     def create_card(self, parent, title, unit, accent, row, col, colspan=1):
         card = tk.Frame(parent, bg=BG_CARD, highlightbackground="#334155", highlightthickness=1)
@@ -174,6 +286,9 @@ class RespiroGUI:
             sample = data.get("sample", 0)
             updated_at = data.get("updated_at", "--:--:--")
             session_active = data.get("session_active", False)
+            session_label = str(data.get("session_label") or "Sesi tanpa nama")
+            session_known = data.get("session_known", True)
+            session_sync_ok = data.get("session_sync_ok", True)
 
             self.val_co2.config(text=co2, fg=TEXT_WHITE if co2_fresh else COLOR_WARN)
             self.sub_co2.config(
@@ -185,10 +300,19 @@ class RespiroGUI:
             self.val_rh.config(text=rh)
             self.val_press.config(text=press)
 
-            if session_active:
+            if not session_known:
+                self.lbl_session.config(text="CEK SESI", bg="#334155", fg=TEXT_WHITE)
+                self.lbl_session_name.config(text="Menunggu status sesi dari server", fg=TEXT_MUTED)
+            elif not session_sync_ok:
+                self.lbl_session.config(text="SESI: OFFLINE", bg=COLOR_WARN, fg=BG_MAIN)
+                last_label = session_label if session_active else "Tidak ada sesi aktif"
+                self.lbl_session_name.config(text=f"Status terakhir: {last_label}", fg=COLOR_WARN)
+            elif session_active:
                 self.lbl_session.config(text="SESI: AKTIF", bg=COLOR_OK, fg="#052E16")
+                self.lbl_session_name.config(text=f"Label sesi: {session_label}", fg=TEXT_WHITE)
             else:
                 self.lbl_session.config(text="MODE: NORMAL", bg="#334155", fg=TEXT_WHITE)
+                self.lbl_session_name.config(text="Tidak ada sesi aktif", fg=TEXT_MUTED)
 
             self.lbl_status.config(
                 text=f"Sample #{sample} | Update terakhir: {updated_at}",
