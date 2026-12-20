@@ -319,19 +319,24 @@ class RespiroGUI:
                 raise ValueError("Respons Google Sheets tidak valid")
             rows = []
             for row in data["rows"]:
-                if not isinstance(row, list) or len(row) < 6:
-                    raise ValueError("Format baris Google Sheets tidak valid")
-                timestamp = float(row[0]) / 1000
-                if not math.isfinite(timestamp):
-                    raise ValueError("Waktu pengukuran tidak valid")
+                if not isinstance(row, list) or not row or isinstance(row[0], bool):
+                    continue
+                try:
+                    timestamp = float(row[0]) / 1000
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if not math.isfinite(timestamp) or timestamp <= 0:
+                    continue
                 values = {}
                 for name, (index, _, _) in SENSORS.items():
                     try:
-                        value = float(row[index]) if row[index] is not None and row[index] != "" else None
+                        cell = row[index] if index < len(row) else None
+                        value = float(cell) if cell is not None and cell != "" and not isinstance(cell, bool) else None
                         values[name] = value if value is not None and math.isfinite(value) else None
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         values[name] = None
                 rows.append((timestamp, values))
+            rows.sort(key=lambda row: row[0])
             self.graph_results.put((generation, rows, bool(data.get("truncated")), None))
         except (requests.RequestException, ValueError, TypeError, OverflowError) as error:
             self.graph_results.put((generation, None, False, str(error)))
@@ -405,7 +410,7 @@ class RespiroGUI:
             if previous and t - previous[2] <= GRAPH_GAP_SECONDS:
                 canvas.create_line(previous[0], previous[1], x, y, fill=color, width=2)
             else:
-                canvas.create_oval(x-2, y-2, x+2, y+2, fill=color, outline=color)
+                canvas.create_oval(x-4, y-4, x+4, y+4, fill=color, outline=color)
             previous = (x, y, t)
 
     def show_dashboard_qr(self):
