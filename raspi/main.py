@@ -29,7 +29,7 @@ LATEST_DATA_FILE = "/tmp/respiro_latest.json"
 
 # ==================== HARDWARE CONFIGURATION ====================
 I2C_BUS_NUM = 1
-OXYGEN_I2C_ADDRESS = 0x73   # E_OXYGEN_ADDRESS_3 (default 0x73)
+OXYGEN_I2C_ADDRESS = 0x71   # Alamat yang terdeteksi pada modul O₂ yang terpasang
 SHT31_I2C_ADDRESS = 0x44
 ADS1115_I2C_ADDRESS = 0x48
 ADS1115_PRESSURE_CHANNEL = 0  # A0
