@@ -14,11 +14,16 @@ Output:
 import json
 import math
 import os
+import queue
+import stat
+import threading
 import time
+import uuid
 from datetime import datetime, timezone
 import requests
 import serial
 import smbus2
+from co2_calibration import FreshAirCalibration, consume_local_request
 
 # ==================== GOOGLE SHEETS CONFIGURATION ====================
 GOOGLE_SCRIPT_URL = (
@@ -59,6 +64,7 @@ CO2_STALE_AFTER_S = 1.5
 CO2_RECOVERY_TIMEOUT_S = 5.0
 CO2_RECOVERY_RETRY_S = 10.0
 CO2_COMMAND_GAP_S = 0.1
+CO2_CALIBRATION_POLL_S = 15.0
 HTTP_TIMEOUT_S = 5.0
 
 # ==================== CALIBRATION COEFFICIENTS ====================
@@ -247,6 +253,17 @@ class RespirometerNode:
 
         self.co2_buffer = ""
         self.session = requests.Session()
+        self.service_instance = uuid.uuid4().hex
+        self.co2_calibration = FreshAirCalibration()
+        self.calibration_request_id = ""
+        self.calibration_source = ""
+        self.calibration_message = "Belum ada permintaan kalibrasi"
+        self.calibration_report_state = "idle"
+        self.local_calibration_status = {"id": "", "state": "idle", "message": "Belum ada permintaan kalibrasi"}
+        self.local_calibration_next_poll = 0.0
+        self.remote_calibration_results = queue.Queue()
+        self.remote_calibration_inflight = False
+        self.remote_calibration_next_poll = 0.0
 
     def open_co2_serial(self):
         try:
@@ -295,6 +312,8 @@ class RespirometerNode:
         line = line.strip()
         if not line:
             return
+        if self.co2_calibration.accept_line(line):
+            self.finish_calibration("acknowledged")
         tokens = line.split()
         i = 0
         while i < len(tokens):
@@ -385,6 +404,8 @@ class RespirometerNode:
         print("[CO2 RECOVERY] Starting stream reinitialization.")
 
     def service_co2_recovery(self):
+        if self.co2_calibration.state == "pending":
+            return
         if not self.co2_serial:
             return
         now = time.monotonic()
@@ -415,6 +436,135 @@ class RespirometerNode:
             self.co2_recovery_cmd_at = now
         else:
             self.co2_recovery_in_progress = False
+
+    def begin_calibration(self, request_id, source):
+        if self.co2_calibration.state == "pending":
+            return False, "Kalibrasi lain sedang menunggu respons"
+        if self.co2_recovery_in_progress:
+            return False, "Sensor sedang dipulihkan; coba lagi setelah selesai"
+        if not self.co2_scale_valid or not self.co2_is_fresh():
+            return False, "Data atau skala CO₂ belum valid; periksa sensor"
+        if self.session_state_known and self.remote_session_active:
+            return False, "Akhiri sesi pengujian sebelum kalibrasi"
+        self.calibration_request_id = request_id
+        self.calibration_source = source
+        try:
+            self.co2_calibration.start(self.co2_serial)
+            self.calibration_report_state = "pending"
+            self.calibration_message = "Perintah G dikirim; menunggu respons sensor"
+            print("[CO2 CAL] Perintah G dikirim", flush=True)
+            return True, self.calibration_message
+        except (OSError, serial.SerialException) as error:
+            self.calibration_report_state = "uncertain"
+            self.calibration_message = "Hasil tidak pasti; periksa sensor sebelum mengulangi"
+            print(f"[CO2 CAL] Pengiriman tidak pasti: {error}", flush=True)
+            return False, self.calibration_message
+        except RuntimeError as error:
+            self.calibration_report_state = "rejected"
+            self.calibration_message = str(error)
+            return False, self.calibration_message
+
+    def finish_calibration(self, status):
+        self.calibration_report_state = status
+        if status == "acknowledged":
+            self.calibration_message = "Sensor membalas G; verifikasi hasil dengan acuan"
+        else:
+            self.calibration_message = "Tidak ada balasan G; hasil tidak pasti, jangan langsung ulangi"
+        print(f"[CO2 CAL] {self.calibration_message}", flush=True)
+        if self.calibration_source == "dashboard":
+            self.send_remote_calibration_result(self.calibration_request_id, status)
+        elif self.calibration_source == "gui":
+            self.local_calibration_status = {"id": self.calibration_request_id, "state": status,
+                                             "message": self.calibration_message}
+
+    def service_local_calibration(self):
+        now = time.monotonic()
+        if now < getattr(self, "local_calibration_next_poll", 0.0):
+            return
+        self.local_calibration_next_poll = now + 0.5
+        try:
+            request = consume_local_request()
+            if request:
+                request_id, fresh, instance = request
+                if not fresh or instance != self.service_instance:
+                    self.local_calibration_status = {"id": request_id, "state": "rejected",
+                                                     "message": "Permintaan kedaluwarsa atau service dimulai ulang; periksa kondisi"}
+                    return
+                accepted, message = self.begin_calibration(request_id, "gui")
+                state = "pending" if accepted else "rejected"
+                if not accepted:
+                    if self.co2_calibration.state != "pending":
+                        failed_after_write = (self.calibration_request_id == request_id and
+                                              self.co2_calibration.state == "uncertain")
+                        if failed_after_write:
+                            state = "uncertain"
+                        self.calibration_request_id = request_id
+                        self.calibration_message = message
+                        if not failed_after_write:
+                            self.calibration_report_state = "rejected"
+                self.local_calibration_status = {"id": request_id, "state": state, "message": message}
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+            print(f"[CO2 CAL] Permintaan lokal ditolak: {error}", flush=True)
+
+    def calibration_pin(self):
+        path = os.path.expanduser("~/.config/respiro/calibration-pin")
+        try:
+            info = os.stat(path, follow_symlinks=False)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+                    info.st_mode & 0o077 or info.st_size > 128):
+                return None
+            with open(path, "r", encoding="utf-8") as source:
+                pin = source.read(129).strip()
+            return pin if pin and len(pin) <= 128 else None
+        except (OSError, UnicodeError):
+            return None
+
+    def remote_calibration_call(self, action, **fields):
+        pin = self.calibration_pin()
+        if not pin:
+            return None
+        try:
+            response = requests.post(GOOGLE_SCRIPT_URL, data=json.dumps({"action": action, "pin": pin, **fields}),
+                                     headers={"Content-Type": "text/plain;charset=utf-8"}, timeout=HTTP_TIMEOUT_S)
+            response.raise_for_status()
+            data = response.json()
+            return data if isinstance(data, dict) and data.get("ok") else None
+        except (requests.RequestException, ValueError):
+            return None
+
+    def send_remote_calibration_result(self, request_id, status):
+        threading.Thread(target=self.remote_calibration_call,
+                         args=("co2CalibrationResult",), kwargs={"id": request_id, "status": status}, daemon=True).start()
+
+    def poll_remote_calibration(self):
+        try:
+            while True:
+                response, received_at = self.remote_calibration_results.get_nowait()
+                self.remote_calibration_inflight = False
+                calibration = response.get("calibration") if response else None
+                if isinstance(calibration, dict) and calibration.get("status") == "dispatched":
+                    request_id = calibration.get("id")
+                    if not isinstance(request_id, str) or not request_id:
+                        continue
+                    if time.monotonic() - received_at > 15:
+                        self.send_remote_calibration_result(request_id, "rejected")
+                        continue
+                    accepted, message = self.begin_calibration(request_id, "dashboard")
+                    if not accepted:
+                        status = ("uncertain" if self.calibration_request_id == request_id and
+                                  self.co2_calibration.state == "uncertain" else "rejected")
+                        self.send_remote_calibration_result(request_id, status)
+                        print(f"[CO2 CAL] Permintaan dashboard: {message}", flush=True)
+        except queue.Empty:
+            pass
+        if not self.remote_calibration_inflight and time.monotonic() >= self.remote_calibration_next_poll:
+            self.remote_calibration_next_poll = time.monotonic() + CO2_CALIBRATION_POLL_S
+            if self.calibration_pin():
+                self.remote_calibration_inflight = True
+                def claim():
+                    response = self.remote_calibration_call("co2CalibrationClaim")
+                    self.remote_calibration_results.put((response, time.monotonic()))
+                threading.Thread(target=claim, daemon=True).start()
 
     # -------------------- I2C SENSORS --------------------
     def invalidate_pressure(self):
@@ -518,6 +668,8 @@ class RespirometerNode:
             "session_label": self.remote_session_label,
             "session_known": self.session_state_known,
             "session_sync_ok": self.session_sync_ok,
+            "service_instance": self.service_instance,
+            "co2_calibration": self.local_calibration_status,
             "updated_at": datetime.now().strftime("%H:%M:%S"),
         }
         try:
@@ -665,7 +817,11 @@ class RespirometerNode:
 
         while True:
             self.read_co2_uart()
+            if self.co2_calibration.state == "pending" and self.co2_calibration.update() == "uncertain":
+                self.finish_calibration("uncertain")
             self.service_co2_recovery()
+            self.service_local_calibration()
+            self.poll_remote_calibration()
             now = time.monotonic()
 
             if (now - self.last_sensor_read) >= SENSOR_INTERVAL_S:

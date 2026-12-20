@@ -293,8 +293,11 @@ table.data tbody tr:hover { background: var(--bg); }
       <label class="check"><input type="checkbox" id="sessRemember"> Ingat PIN di browser ini</label>
       <button type="button" class="btn primary" id="sessStart">Mulai pengujian</button>
       <button type="button" class="btn primary" id="sessStop" hidden>Selesai pengujian</button>
+      <button type="button" class="btn" id="co2CalStart">Kalibrasi CO₂</button>
+      <button type="button" class="btn" id="co2CalCheck">Periksa status kalibrasi</button>
     </div>
     <p class="note sess-msg" id="sessMsg" role="status" aria-live="polite"></p>
+    <p class="note sess-msg" id="co2CalMsg" role="status" aria-live="polite"></p>
   </section>
 
   <div class="rangebar">
@@ -1265,6 +1268,66 @@ $("viewApply").addEventListener("click", () => {
 });
 // ----- Sesi pengujian -----
 const PIN_KEY = "respirometer.pin";
+let co2CalTimer = null;
+let co2CalId = null;
+function showCo2CalStatus(state) {
+  const el = $("co2CalMsg");
+  if (!state) { el.textContent = "Belum ada permintaan kalibrasi."; return false; }
+  const messages = {
+    queued: "Permintaan diterima; menunggu Raspberry Pi mengambilnya.",
+    dispatched: "Raspberry Pi mengambil permintaan; menunggu hasil sensor.",
+    acknowledged: "Sensor membalas G. Verifikasi hasil dengan gas acuan; ini bukan bukti akurasi.",
+    rejected: "Permintaan ditolak. Periksa status sensor, skala, dan sesi di Raspberry Pi.",
+    uncertain: "Tidak ada hasil yang dapat dipastikan. Periksa sensor sebelum mengulangi."
+  };
+  el.textContent = messages[state.status] || "Status kalibrasi tidak dikenal.";
+  return state.status === "queued" || state.status === "dispatched";
+}
+async function checkCo2Calibration(automatic = false) {
+  const pin = $("sessPin").value.trim();
+  if (!pin) { $("co2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
+  try {
+    const result = await adminPost({action: "co2CalibrationStatus", pin});
+    const state = result.calibration;
+    if (co2CalId && state && state.id !== co2CalId) {
+      $("co2CalMsg").textContent = "Status permintaan berubah. Periksa sensor sebelum mengulangi.";
+      return;
+    }
+    const pending = showCo2CalStatus(state);
+    if (pending) co2CalTimer = setTimeout(() => checkCo2Calibration(true), 5000);
+  } catch (error) {
+    $("co2CalMsg").textContent = "Status tidak dapat dipastikan. Periksa sensor sebelum mengulangi: " + error.message;
+  }
+}
+$("co2CalStart").addEventListener("click", async () => {
+  const pin = $("sessPin").value.trim();
+  if (!pin) { $("co2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
+  if (!window.confirm("KALIBRASI CO₂: Pastikan sensor di udara luar segar dan suhu stabil. " +
+      "Perintah G mengubah baseline; nilai acuan sensor mungkin berbeda dari 400 ppm. " +
+      "Akhiri sesi pengujian dahulu. Lanjutkan?")) return;
+  clearTimeout(co2CalTimer);
+  $("co2CalStart").disabled = true;
+  try {
+    const result = await adminPost({action: "co2CalibrationRequest", pin});
+    co2CalId = result.calibration && result.calibration.id;
+    showCo2CalStatus(result.calibration);
+    co2CalTimer = setTimeout(() => checkCo2Calibration(true), 5000);
+  } catch (error) {
+    $("co2CalMsg").textContent = "Permintaan mungkin sudah diterima. Periksa status sebelum mengulangi: " + error.message;
+  } finally {
+    $("co2CalStart").disabled = false;
+  }
+});
+$("co2CalCheck").addEventListener("click", () => {
+  clearTimeout(co2CalTimer);
+  co2CalId = null;
+  checkCo2Calibration();
+});
+if (DEMO) {
+  $("co2CalStart").disabled = true;
+  $("co2CalCheck").disabled = true;
+  $("co2CalMsg").textContent = "Kalibrasi tidak tersedia dalam mode demo.";
+}
 function setSessMsg(text, st = "") {
   const el = $("sessMsg");
   el.textContent = text;

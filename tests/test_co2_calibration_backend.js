@@ -1,0 +1,39 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const data = new Map();
+let currentTime = 1000000;
+let ids = 0;
+let active = false;
+class TestDate extends Date { static now() { return currentTime; } }
+const context = vm.createContext({
+  Date: TestDate,
+  JSON,
+  String,
+  Utilities: {getUuid: () => String(++ids)},
+  LockService: {getScriptLock: () => ({waitLock() {}, releaseLock() {}})},
+  PropertiesService: {getScriptProperties: () => ({
+    getProperty: (key) => data.get(key) || null,
+    setProperty: (key, value) => data.set(key, value),
+  })},
+  json_: (value) => value,
+  getActive_: () => active ? {id: "session"} : null,
+});
+vm.runInContext(fs.readFileSync("apps-script/Co2Calibration.gs", "utf8"), context);
+const call = (action, fields = {}) => context.handleCo2Calibration_({action, ...fields});
+active = true;
+assert.equal(call("co2CalibrationRequest").ok, false);
+active = false;
+const request = call("co2CalibrationRequest");
+assert.equal(request.calibration.status, "queued");
+assert.equal(call("co2CalibrationRequest").ok, false);
+assert.equal(call("co2CalibrationClaim").calibration.status, "dispatched");
+assert.equal(call("co2CalibrationClaim").calibration, null);
+assert.equal(call("co2CalibrationResult", {id: "wrong", status: "acknowledged"}).ok, false);
+assert.equal(call("co2CalibrationResult", {id: request.calibration.id, status: "acknowledged"}).calibration.status, "acknowledged");
+const next = call("co2CalibrationRequest");
+currentTime += 120001;
+assert.equal(call("co2CalibrationStatus").calibration.status, "uncertain");
+assert.equal(call("co2CalibrationClaim").calibration, null);
+assert.notEqual(next.calibration.id, request.calibration.id);
+console.log("CO₂ calibration queue: passed");

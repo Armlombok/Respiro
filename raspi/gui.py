@@ -12,8 +12,10 @@ import sys
 import threading
 import time
 import tkinter as tk
+from tkinter import messagebox
 from datetime import datetime
 import requests
+from co2_calibration import queue_local_request
 
 DATA_FILE = "/tmp/respiro_latest.json"
 REFRESH_MS = 1000  # Update tampilan setiap 1 detik
@@ -98,6 +100,10 @@ class RespiroGUI:
         self.root.bind("q", lambda e: self.root.destroy())
 
         self.qr_panel = None
+        self.local_calibration_id = None
+        self.local_calibration_deadline = 0
+        self.calibration_state = "idle"
+        self.service_instance = None
         self.graph_panel = None
         self.history = []
         self.graph_results = queue.Queue()
@@ -170,6 +176,12 @@ class RespiroGUI:
             header, text="—", command=self.minimize,
             font=("DejaVu Sans", 12, "bold"), fg=TEXT_WHITE,
             bg="#334155", relief="flat", padx=10,
+        ).pack(side="right", padx=(0, 8))
+
+        tk.Button(
+            header, text="KAL CO₂", command=self.request_co2_calibration,
+            font=("DejaVu Sans", 10, "bold"), fg=BG_MAIN,
+            bg=ACCENT_CO2, relief="flat", padx=8, pady=4,
         ).pack(side="right", padx=(0, 8))
 
         # ---- LABEL SESI ----
@@ -253,6 +265,28 @@ class RespiroGUI:
         self.minimized = True
         self.root.attributes("-fullscreen", False)
         self.root.after(100, self.root.iconify)
+
+    def request_co2_calibration(self):
+        if not self.service_instance:
+            messagebox.showwarning("Kalibrasi CO₂", "Service sensor belum siap.", parent=self.root)
+            return
+        if self.calibration_state == "pending":
+            messagebox.showwarning("Kalibrasi CO₂", "Kalibrasi sebelumnya masih menunggu respons.", parent=self.root)
+            return
+        confirmed = messagebox.askyesno(
+            "Kalibrasi CO₂ udara segar",
+            "Pastikan sensor berada di udara luar segar yang stabil dan suhu sensor sudah stabil.\n\n"
+            "Perintah G mengubah baseline sensor. Acuan bawaan sekitar 400 ppm, "
+            "tetapi pengaturan sensor dapat berbeda. Akhiri sesi pengujian terlebih dahulu.\n\n"
+            "Lanjutkan?", parent=self.root)
+        if not confirmed:
+            return
+        try:
+            self.local_calibration_id = queue_local_request(self.service_instance)
+            self.local_calibration_deadline = time.monotonic() + 45
+            self.lbl_status.config(text="Permintaan dikirim; menunggu service sensor…", fg=TEXT_MUTED)
+        except OSError as error:
+            messagebox.showerror("Kalibrasi CO₂", f"Tidak dapat mengirim permintaan: {error}", parent=self.root)
 
     def restore_fullscreen(self, event):
         if event.widget is self.root and self.minimized:
@@ -545,10 +579,29 @@ class RespiroGUI:
                 self.lbl_session.config(text="MODE: NORMAL", bg="#334155", fg=TEXT_WHITE)
                 self.lbl_session_name.config(text="Tidak ada sesi aktif", fg=TEXT_MUTED)
 
-            self.lbl_status.config(
-                text=f"Sample #{sample} | Update terakhir: {updated_at}",
-                fg=TEXT_MUTED,
-            )
+            calibration = data.get("co2_calibration") or {}
+            self.service_instance = data.get("service_instance")
+            self.calibration_state = calibration.get("state", "idle")
+            if self.local_calibration_id and calibration.get("id") == self.local_calibration_id:
+                text = calibration.get("message", "Menunggu respons sensor…")
+                color = COLOR_WARN if calibration.get("state") in ("uncertain", "idle", "rejected") else TEXT_MUTED
+            elif self.local_calibration_id:
+                text, color = "Menunggu service sensor…", TEXT_MUTED
+            else:
+                text, color = f"Sample #{sample} | Update terakhir: {updated_at}", TEXT_MUTED
+            self.lbl_status.config(text=text, fg=color)
+            if self.local_calibration_id:
+                terminal = calibration.get("id") == self.local_calibration_id and calibration.get("state") in ("acknowledged", "uncertain", "rejected")
+                expired = time.monotonic() >= self.local_calibration_deadline
+                if terminal or expired:
+                    if not terminal:
+                        text = "Hasil tidak pasti. Periksa sensor sebelum mengulangi."
+                    state = calibration.get("state") if terminal else "uncertain"
+                    self.local_calibration_id = None
+                    if state == "acknowledged":
+                        messagebox.showinfo("Kalibrasi CO₂", text, parent=self.root)
+                    else:
+                        messagebox.showwarning("Kalibrasi CO₂", text, parent=self.root)
 
         except FileNotFoundError:
             self.lbl_status.config(
@@ -558,6 +611,9 @@ class RespiroGUI:
         except Exception as e:
             self.lbl_status.config(text=f"Error baca data: {e}", fg=COLOR_WARN)
 
+        if self.local_calibration_id and time.monotonic() >= self.local_calibration_deadline:
+            self.local_calibration_id = None
+            messagebox.showwarning("Kalibrasi CO₂", "Hasil tidak pasti. Periksa sensor sebelum mengulangi.", parent=self.root)
         self.root.after(REFRESH_MS, self.update_data)
 
 
