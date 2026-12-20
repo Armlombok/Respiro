@@ -129,23 +129,16 @@ class SHT31Driver:
 
 
 class DFRobotEOxygenDriver:
-    OXYGEN_DATA_REGISTER = 0x03
-    GET_KEY_REGISTER = 0x0A
-    DEFAULT_KEY = 20.9 / 120.0
+    OXYGEN_DATA_REGISTER = 0x10
 
     def __init__(self, bus: smbus2.SMBus, address: int = 0x73):
         self.bus = bus
         self.address = address
 
     def read_concentration(self) -> float:
-        # DFRobot SEN0322 menyimpan faktor konversi sebagai uint16 little-endian.
-        key_bytes = self.bus.read_i2c_block_data(self.address, self.GET_KEY_REGISTER, 2)
-        key_raw = key_bytes[0] | (key_bytes[1] << 8)
-        key = key_raw / 1000.0 if key_raw else self.DEFAULT_KEY
-        time.sleep(0.1)  # Jeda seperti pustaka resmi Raspberry Pi.
+        # DFRobot_EOxygenSensor: tiga byte konsentrasi pada register 0x10.
         data = self.bus.read_i2c_block_data(self.address, self.OXYGEN_DATA_REGISTER, 3)
-        current = float(data[0]) + (float(data[1]) / 10.0) + (float(data[2]) / 100.0)
-        return key * current
+        return float(data[0]) + (float(data[1]) / 10.0) + (float(data[2]) / 100.0)
 
 
 class ADS1115Driver:
