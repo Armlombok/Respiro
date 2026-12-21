@@ -3,7 +3,7 @@
 CAS Research Firmware V1.2 - Raspberry Pi Python Edition
 Sensors:
   - CO2:      GSS SprintIR-W GC-0018 (0-100% CO2) via UART (/dev/serial0, 9600 8N1)
-  - Pressure: Wisner WPT-83G (0.5-4.5V, -100 to +100 kPa) via ADS1115 (0x48, A0, divider 5:1)
+  - Pressure: Panasonic DP-101A (1-5V, -100 to +100 kPa) via ADS1115 (0x48, A0, divider 5:1)
   - O2:       DFRobot EOxygen Sensor I2C (address 0x73 / E_OXYGEN_ADDRESS_3)
   - Temp/RH:  SHT31 I2C (address 0x44)
 Output:
@@ -48,8 +48,8 @@ EXPECTED_CO2_SCALE_FACTOR = 100   # GC-0018, 0-100% full scale
 MAX_CO2_RAW_COUNT = 10000         # 1,000,000 ppm / 100
 MAX_CO2_PPM = 1_000_000.0
 
-MIN_VALID_PRESSURE_SENSOR_V = 0.45
-MAX_VALID_PRESSURE_SENSOR_V = 4.65
+MIN_VALID_PRESSURE_SENSOR_V = 0.995  # Allow for ADC quantization at the endpoints.
+MAX_VALID_PRESSURE_SENSOR_V = 5.005
 PRESSURE_MIN_KPA = -100.0
 PRESSURE_MAX_KPA = 100.0
 PRESSURE_ADC_SAMPLES = 8
@@ -78,16 +78,16 @@ CO2_CALIBRATION_SLOPE = 1.0
 CO2_CALIBRATION_INTERCEPT = 0.0
 
 PRESSURE_MODULE_FACTOR = 5.0
-PRESSURE_CALIBRATION_SLOPE = 0.997
-PRESSURE_CALIBRATION_INTERCEPT = 0.102
+PRESSURE_CALIBRATION_SLOPE = 1.0
+PRESSURE_CALIBRATION_INTERCEPT = 0.0
 PRESSURE_CALIBRATION_OFFSET = 0.0
 ERROR_VOLTAGE_SENSOR = 0.0
 PRESSURE_SLOPE = 50.0
-PRESSURE_INTERCEPT = -125.0
+PRESSURE_INTERCEPT = -150.0
 
 FIRMWARE_VERSION = "CAS_Research_V1.2_RASPI_PYTHON"
 CO2_SENSOR_MODEL = "SprintIR-W_GC-0018"
-PRESSURE_SENSOR_MODEL = "Wisner_WPT-83G"
+PRESSURE_SENSOR_MODEL = "Panasonic_DP-101A"
 
 START_MONOTONIC = time.monotonic()
 
@@ -679,20 +679,19 @@ class RespirometerNode:
 
             if is_finite(v_sens) and MIN_VALID_PRESSURE_SENSOR_V <= v_sens <= MAX_VALID_PRESSURE_SENSOR_V:
                 self.pressure_available = True
-                self.pressure_raw_kpa = (v_sens - 0.5) * 50.0 - 100.0
-                self.pressure_kpa = (PRESSURE_SLOPE * v_sens) + PRESSURE_INTERCEPT
+                self.pressure_raw_kpa = (PRESSURE_SLOPE * v_sens) + PRESSURE_INTERCEPT
+                self.pressure_kpa = self.pressure_raw_kpa
                 corr = (
                     PRESSURE_CALIBRATION_SLOPE * self.pressure_kpa
                     + PRESSURE_CALIBRATION_INTERCEPT
                     + PRESSURE_CALIBRATION_OFFSET
                 )
-                if -1.5 <= corr <= 1.5:
-                    corr = 0.0
                 self.pressure_corrected_kpa = clamp(corr, PRESSURE_MIN_KPA, PRESSURE_MAX_KPA)
                 self.pressure_corrected_mpa = self.pressure_corrected_kpa / 1000.0
             else:
                 self.pressure_available = False
                 self.pressure_raw_kpa = math.nan
+                self.pressure_kpa = math.nan
                 self.pressure_corrected_kpa = math.nan
                 self.pressure_corrected_mpa = math.nan
         except Exception:
