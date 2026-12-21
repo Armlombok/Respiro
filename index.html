@@ -238,6 +238,40 @@ table.data tbody tr:hover { background: var(--bg); }
   .readout:nth-child(n+3) { border-top: 1px solid var(--line); }
   .pair { grid-template-columns: 1fr; }
 }
+/* Finishing touches: color and depth without changing the dashboard layout. */
+:root {
+  --page-glow: rgba(38, 135, 99, 0.08);
+  --card-shadow: 0 4px 18px rgba(25, 65, 48, 0.055), 0 1px 3px rgba(25, 65, 48, 0.04);
+  --surface-tint: rgba(24, 124, 91, 0.035);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page-glow: rgba(92, 179, 136, 0.08);
+    --card-shadow: 0 5px 20px rgba(0, 0, 0, 0.18);
+    --surface-tint: rgba(145, 215, 173, 0.045);
+  }
+}
+:root[data-theme="dark"] {
+  --page-glow: rgba(92, 179, 136, 0.08);
+  --card-shadow: 0 5px 20px rgba(0, 0, 0, 0.18);
+  --surface-tint: rgba(145, 215, 173, 0.045);
+}
+body { background-image: radial-gradient(ellipse at 12% 0%, var(--page-glow), transparent 48%); background-attachment: fixed; }
+.masthead { box-shadow: 0 3px 16px rgba(25, 65, 48, 0.06); }
+.readouts, .session, .panel { box-shadow: var(--card-shadow); }
+.readouts { overflow: hidden; }
+.readout { background: linear-gradient(150deg, var(--surface-tint), transparent 70%); }
+.readout .name::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 10%, transparent); }
+.readout .value { font-weight: 600; }
+.readouts-foot { background: var(--surface-tint); }
+.download { background: linear-gradient(135deg, var(--surface-tint), transparent), var(--bg); }
+.btn, .seg button, label.field input, label.field select { transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease; }
+.btn:not(:disabled):hover { box-shadow: 0 3px 10px rgba(11, 102, 54, 0.12); }
+.btn.primary { box-shadow: 0 2px 6px rgba(11, 102, 54, 0.18); }
+.seg button:not([aria-pressed="true"]):hover { background: var(--surface-tint); }
+label.field input:focus-visible, label.field select:focus-visible { box-shadow: 0 0 0 3px var(--sel-fill); }
+table.data thead th { background: var(--surface); box-shadow: inset 0 -1px var(--line); }
+table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
