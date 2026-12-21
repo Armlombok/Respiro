@@ -77,9 +77,6 @@ SHT_TEMPERATURE_INTERCEPT = 0.0
 CO2_CALIBRATION_SLOPE = 1.0
 CO2_CALIBRATION_INTERCEPT = 0.0
 
-O2_CALIBRATION_SLOPE = 1.0
-O2_CALIBRATION_INTERCEPT = 0.0  # Kalibrasi modul tidak digabung dengan offset lama.
-
 PRESSURE_MODULE_FACTOR = 5.0
 PRESSURE_CALIBRATION_SLOPE = 0.997
 PRESSURE_CALIBRATION_INTERCEPT = 0.102
@@ -604,12 +601,12 @@ class RespirometerNode:
         self.o2_calibration_request_id = request_id
         self.o2_calibration_source = source
         try:
-            self.o2_calibration.start(self.bus, OXYGEN_I2C_ADDRESS)
+            self.o2_calibration.start(self.oxygen_raw_pct)
             self.oxygen_available = False
             self.oxygen_raw_pct = math.nan
             self.oxygen_corrected_pct = math.nan
-            print("[O2 CAL] Perintah kalibrasi udara segar dikirim", flush=True)
-            return True, "Perintah dikirim; menunggu status modul O₂"
+            print("[O2 CAL] Faktor kalibrasi udara segar disimpan", flush=True)
+            return True, "Faktor disimpan; menunggu konfirmasi"
         except (OSError, ValueError, IndexError, RuntimeError) as error:
             print(f"[O2 CAL] Permintaan gagal atau tidak pasti: {error}", flush=True)
             if self.o2_calibration.state == "uncertain":
@@ -617,13 +614,13 @@ class RespirometerNode:
                 self.oxygen_raw_pct = math.nan
                 self.oxygen_corrected_pct = math.nan
                 return False, "Hasil tidak pasti; periksa sensor sebelum mengulangi"
-            return False, "Modul O₂ belum siap; perintah tidak dikirim"
+            return False, "Kalibrasi tidak disimpan; periksa sensor dan penyimpanan"
 
     def finish_o2_calibration(self, status):
         if status == "acknowledged":
-            message = "Flag 20,9% aktif; bisa berasal dari kalibrasi sebelumnya. Verifikasi hasil dan setelah reboot."
+            message = "Koreksi O₂ disimpan di Raspberry Pi. Verifikasi pembacaan dan setelah daya diputus."
         else:
-            message = "Hasil tidak pasti; status modul tidak terkonfirmasi. Verifikasi sebelum mengulangi"
+            message = "Hasil tidak pasti; periksa kalibrasi sebelum mengulangi"
         print(f"[O2 CAL] {message}", flush=True)
         if self.o2_calibration_source == "dashboard":
             self.send_remote_calibration_result(self.o2_calibration_request_id, status, "o2")
@@ -711,8 +708,8 @@ class RespirometerNode:
             self.oxygen_available = True
             if is_finite(reading):
                 self.oxygen_raw_pct = reading
-                corr = O2_CALIBRATION_SLOPE * reading + O2_CALIBRATION_INTERCEPT
-                self.oxygen_corrected_pct = clamp(corr, 0.0, 100.0)
+                corr = self.o2_calibration.correct(reading)
+                self.oxygen_corrected_pct = clamp(corr, 0.0, 100.0) if is_finite(corr) else math.nan
             else:
                 self.oxygen_raw_pct = math.nan
                 self.oxygen_corrected_pct = math.nan
@@ -911,7 +908,7 @@ class RespirometerNode:
             if self.co2_calibration.state == "pending" and self.co2_calibration.update() == "uncertain":
                 self.finish_calibration("uncertain")
             if self.o2_calibration.state == "pending":
-                result = self.o2_calibration.update(self.bus, OXYGEN_I2C_ADDRESS)
+                result = self.o2_calibration.update()
                 if result in ("acknowledged", "uncertain"):
                     self.finish_o2_calibration(result)
             self.service_co2_recovery()

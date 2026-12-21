@@ -1333,10 +1333,10 @@ function showO2CalStatus(state) {
   if (!state) { el.textContent = "Belum ada permintaan kalibrasi O₂."; return false; }
   const messages = {
     queued: "Permintaan O₂ diterima; menunggu Raspberry Pi.",
-    dispatched: "Raspberry Pi mengambil permintaan; menunggu status modul O₂.",
-    acknowledged: "Flag 20,9% aktif; bisa berasal dari kalibrasi sebelumnya. Verifikasi hasil dan setelah reboot.",
+    dispatched: "Raspberry Pi mengambil permintaan; menunggu penyimpanan koreksi O₂.",
+    acknowledged: "Koreksi O₂ disimpan di Raspberry Pi. Verifikasi pembacaan dan setelah daya diputus.",
     rejected: "Permintaan O₂ ditolak. Periksa sensor dan sesi pengujian.",
-    uncertain: "Hasil O₂ tidak pasti; status modul tidak terkonfirmasi. Verifikasi sebelum mengulangi."
+    uncertain: "Hasil O₂ tidak pasti. Periksa kalibrasi sebelum mengulangi."
   };
   el.textContent = messages[state.status] || "Status kalibrasi O₂ tidak dikenal.";
   return state.status === "queued" || state.status === "dispatched";
@@ -1360,7 +1360,8 @@ $("o2CalStart").addEventListener("click", async () => {
   const pin = $("sessPin").value.trim();
   if (!pin) { $("o2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
   if (!window.confirm("KALIBRASI O₂: Pastikan probe dalam udara segar normal (sekitar 20,9% O₂), " +
-      "pembacaan stabil, dan sesi pengujian telah diakhiri. Kalibrasi mengubah pengaturan modul. Lanjutkan?")) return;
+      "pembacaan stabil, dan sesi pengujian telah diakhiri. Jika pernah memakai kalibrasi modul lama, " +
+      "matikan dan cabut daya modul terlebih dahulu. Koreksi disimpan di Raspberry Pi. Lanjutkan?")) return;
   clearTimeout(o2CalTimer);
   $("o2CalStart").disabled = true;
   try {

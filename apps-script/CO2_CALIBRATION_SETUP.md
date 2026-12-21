@@ -62,13 +62,11 @@ jangan otomatis mengulangi perintah. Jika Raspberry Pi atau koneksi terputus,
 permintaan yang tidak diselesaikan menjadi tidak pasti setelah dua menit dan
 tidak dieksekusi ulang otomatis. Gunakan gas acuan untuk memverifikasi hasil.
 
-Kalibrasi O₂ memakai perintah udara segar 20,9% pada modul DFRobot
-EOxygenSensor. Sebelum meminta kalibrasi, tempatkan probe di udara segar dan
-biarkan pembacaan stabil. Tidak ada perintah untuk menghapus kalibrasi lama.
-Seperti pustaka DFRobot, program mengirim perintah lalu memeriksa flag status
-setelah dua detik, tanpa mengulang perintah. Flag yang aktif mungkin berasal
-dari kalibrasi sebelumnya dan tidak membuktikan kalibrasi baru berhasil atau
-tersimpan setelah reboot. Jika flag tidak aktif atau tidak dapat dibaca, hasil
-ditandai "tidak pasti"; periksa sebelum mengulangi.
-Offset perangkat lunak O₂ lama dinonaktifkan, sehingga nilai baru akan
-berbeda bahkan sebelum kalibrasi dilakukan. Verifikasi dengan acuan tepercaya.
+Kalibrasi O₂ menghitung faktor dari pembacaan mentah di udara segar 20,9%
+dan menyimpannya di `~/.local/share/respiro/o2_calibration.json`, di luar repo.
+Perintah kalibrasi internal modul tidak dikirim. Sebelum kalibrasi pertama,
+jika pernah memakai kalibrasi internal, matikan dan putuskan daya modul agar
+kalibrasi lama tidak memengaruhi nilai yang dipakai; perilaku modul setelah
+daya putus harus diverifikasi. Tempatkan probe di udara segar dan tunggu hingga
+stabil. Verifikasi hasil dengan acuan dan setelah daya diputus. Faktor satu
+titik tidak menjamin akurasi pada konsentrasi lain atau setelah ganti modul.

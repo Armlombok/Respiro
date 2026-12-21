@@ -309,7 +309,8 @@ class RespiroGUI:
             "Kalibrasi O₂ udara segar",
             "Pastikan probe berada di udara segar normal (sekitar 20,9% O₂) "
             "dan pembacaan sudah stabil. Akhiri sesi pengujian.\n\n"
-            "Kalibrasi akan mengubah pengaturan modul. Lanjutkan?", parent=self.root)
+            "Jika pernah menggunakan kalibrasi modul lama, matikan dan cabut daya modul "
+            "sebelum kalibrasi ini. Koreksi disimpan di Raspberry Pi. Lanjutkan?", parent=self.root)
         if not confirmed:
             return
         try:
