@@ -65,8 +65,10 @@ tidak dieksekusi ulang otomatis. Gunakan gas acuan untuk memverifikasi hasil.
 Kalibrasi O₂ memakai perintah udara segar 20,9% pada modul DFRobot
 EOxygenSensor. Sebelum meminta kalibrasi, tempatkan probe di udara segar dan
 biarkan pembacaan stabil. Tidak ada perintah untuk menghapus kalibrasi lama.
-Program menunggu status modul tanpa mengulang perintah. Jika status 20,9%
-sudah aktif sebelumnya atau tidak dapat dipastikan, hasil ditandai "tidak
-pasti"; jangan menganggapnya gagal atau mengulangi tanpa pemeriksaan.
+Seperti pustaka DFRobot, program mengirim perintah lalu memeriksa flag status
+setelah dua detik, tanpa mengulang perintah. Flag yang aktif mungkin berasal
+dari kalibrasi sebelumnya dan tidak membuktikan kalibrasi baru berhasil atau
+tersimpan setelah reboot. Jika flag tidak aktif atau tidak dapat dibaca, hasil
+ditandai "tidak pasti"; periksa sebelum mengulangi.
 Offset perangkat lunak O₂ lama dinonaktifkan, sehingga nilai baru akan
 berbeda bahkan sebelum kalibrasi dilakukan. Verifikasi dengan acuan tepercaya.

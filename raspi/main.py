@@ -621,9 +621,9 @@ class RespirometerNode:
 
     def finish_o2_calibration(self, status):
         if status == "acknowledged":
-            message = "Status 20,9% terpasang; verifikasi dengan acuan"
+            message = "Flag 20,9% aktif; bisa berasal dari kalibrasi sebelumnya. Verifikasi hasil dan setelah reboot."
         else:
-            message = "Hasil tidak pasti; status mungkin sudah aktif. Verifikasi sebelum mengulangi"
+            message = "Hasil tidak pasti; status modul tidak terkonfirmasi. Verifikasi sebelum mengulangi"
         print(f"[O2 CAL] {message}", flush=True)
         if self.o2_calibration_source == "dashboard":
             self.send_remote_calibration_result(self.o2_calibration_request_id, status, "o2")

@@ -4,7 +4,7 @@ import queue
 import sys
 import time
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "raspi"))
 from o2_calibration import OxygenFreshAirCalibration
@@ -17,36 +17,34 @@ class OxygenCalibrationTests(unittest.TestCase):
         self.cal = OxygenFreshAirCalibration(clock=lambda: self.now)
         self.bus = Mock()
 
-    def test_waits_for_new_flag_without_blocking_or_repeating(self):
-        self.bus.read_i2c_block_data.side_effect = [[0, 0, 0], [1, 0, 0]]
+    def test_matches_vendor_sequence_without_blocking_or_repeating(self):
+        self.bus.read_i2c_block_data.return_value = [1, 0, 0]
         self.cal.start(self.bus, 0x70)
         self.bus.write_i2c_block_data.assert_called_once_with(0x70, 0x18, [1])
+        self.bus.read_i2c_block_data.assert_not_called()
         self.now += 1
         self.assertEqual(self.cal.update(self.bus, 0x70), "pending")
+        self.bus.read_i2c_block_data.assert_not_called()
         self.now += 1
         self.assertEqual(self.cal.update(self.bus, 0x70), "acknowledged")
-        self.assertEqual(self.bus.read_i2c_block_data.call_args_list,
-                         [call(0x70, 0x13, 3), call(0x70, 0x13, 3)])
+        self.bus.read_i2c_block_data.assert_called_once_with(0x70, 0x13, 3)
         self.assertEqual(self.cal.update(self.bus, 0x70), "acknowledged")
         self.bus.write_i2c_block_data.assert_called_once()
 
-    def test_existing_flag_or_missing_flag_is_not_proof_of_new_calibration(self):
-        for before, after in ((1, 1), (0, 0)):
-            with self.subTest(before=before, after=after):
+    def test_missing_or_unreadable_flag_is_uncertain(self):
+        for result in ([0, 0, 0], [], OSError("read failed")):
+            with self.subTest(result=result):
                 bus = Mock()
-                bus.read_i2c_block_data.side_effect = [[before, 0, 0], [after, 0, 0]]
+                if isinstance(result, Exception):
+                    bus.read_i2c_block_data.side_effect = result
+                else:
+                    bus.read_i2c_block_data.return_value = result
                 cal = OxygenFreshAirCalibration(clock=lambda: self.now)
                 cal.start(bus, 0x70)
                 self.now += 2
                 self.assertEqual(cal.update(bus, 0x70), "uncertain")
 
     def test_io_errors_do_not_cause_automatic_write_retries(self):
-        self.bus.read_i2c_block_data.side_effect = OSError("read failed")
-        with self.assertRaises(OSError):
-            self.cal.start(self.bus, 0x70)
-        self.assertEqual(self.cal.state, "idle")
-        self.bus.write_i2c_block_data.assert_not_called()
-        self.bus.read_i2c_block_data.side_effect = [[0, 0, 0]]
         self.bus.write_i2c_block_data.side_effect = OSError("write failed")
         with self.assertRaises(OSError):
             self.cal.start(self.bus, 0x70)
@@ -62,7 +60,7 @@ class OxygenCalibrationTests(unittest.TestCase):
         node.oxygen_available = True
         node.oxygen_raw_pct = 20.9
         node.bus = self.bus
-        node.bus.read_i2c_block_data.side_effect = [[0, 0, 0], [1, 0, 0]]
+        node.bus.read_i2c_block_data.return_value = [1, 0, 0]
         node.remote_calibration_inflight = True
         node.remote_calibration_next_poll = time.monotonic() + 60
         node.remote_calibration_results = queue.Queue()
@@ -109,7 +107,7 @@ class OxygenCalibrationTests(unittest.TestCase):
         node.oxygen_available = True
         node.oxygen_raw_pct = 20.9
         node.bus = self.bus
-        node.bus.read_i2c_block_data.side_effect = [[0, 0, 0], [1, 0, 0]]
+        node.bus.read_i2c_block_data.return_value = [1, 0, 0]
         node.co2_serial = Mock()
         node.service_instance = "current"
         node.local_o2_calibration_next_poll = 0

@@ -24,15 +24,10 @@ class OxygenFreshAirCalibration:
         self.clock = clock
         self.state = "idle"
         self.sent_at = None
-        self.was_set = False
 
     def start(self, bus, address):
         if self.state == "pending":
             raise RuntimeError("Kalibrasi O₂ sebelumnya masih menunggu")
-        self.state = "idle"
-        # A pre-existing flag cannot prove this particular calibration succeeded.
-        before = bus.read_i2c_block_data(address, CALIBRATION_STATE_REGISTER, 3)
-        self.was_set = bool(before[0] & FRESH_AIR_FLAG)
         self.state = "uncertain"
         self.sent_at = self.clock()
         # A failed I²C write can still have reached the sensor: never auto-retry.
@@ -44,7 +39,8 @@ class OxygenFreshAirCalibration:
             return self.state
         try:
             after = bus.read_i2c_block_data(address, CALIBRATION_STATE_REGISTER, 3)
-            self.state = "acknowledged" if not self.was_set and after[0] & FRESH_AIR_FLAG else "uncertain"
+            # Like DFRobot's library, this reports the flag, not when it was set.
+            self.state = "acknowledged" if after[0] & FRESH_AIR_FLAG else "uncertain"
         except (OSError, ValueError, IndexError):
             self.state = "uncertain"
         return self.state

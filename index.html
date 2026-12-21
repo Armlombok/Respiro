@@ -1334,9 +1334,9 @@ function showO2CalStatus(state) {
   const messages = {
     queued: "Permintaan O₂ diterima; menunggu Raspberry Pi.",
     dispatched: "Raspberry Pi mengambil permintaan; menunggu status modul O₂.",
-    acknowledged: "Status kalibrasi 20,9% terpasang. Verifikasi dengan acuan; ini bukan bukti akurasi.",
+    acknowledged: "Flag 20,9% aktif; bisa berasal dari kalibrasi sebelumnya. Verifikasi hasil dan setelah reboot.",
     rejected: "Permintaan O₂ ditolak. Periksa sensor dan sesi pengujian.",
-    uncertain: "Hasil O₂ tidak pasti atau status sudah aktif sebelumnya. Verifikasi sebelum mengulangi."
+    uncertain: "Hasil O₂ tidak pasti; status modul tidak terkonfirmasi. Verifikasi sebelum mengulangi."
   };
   el.textContent = messages[state.status] || "Status kalibrasi O₂ tidak dikenal.";
   return state.status === "queued" || state.status === "dispatched";
