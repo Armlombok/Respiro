@@ -48,12 +48,7 @@ EXPECTED_CO2_SCALE_FACTOR = 100   # GC-0018, 0-100% full scale
 MAX_CO2_RAW_COUNT = 10000         # 1,000,000 ppm / 100
 MAX_CO2_PPM = 1_000_000.0
 
-MIN_VALID_PRESSURE_SENSOR_V = 0.995  # Allow for ADC quantization at the endpoints.
-MAX_VALID_PRESSURE_SENSOR_V = 5.005
-PRESSURE_MIN_KPA = -100.0
-PRESSURE_MAX_KPA = 100.0
 PRESSURE_ADC_SAMPLES = 8
-ADS_SATURATION_COUNT = 32700      # mendekati +32767 pada gain +-1.024 V
 
 # ==================== TIMING (detik) ====================
 SENSOR_INTERVAL_S = 1.0
@@ -78,10 +73,6 @@ CO2_CALIBRATION_SLOPE = 1.0
 CO2_CALIBRATION_INTERCEPT = 0.0
 
 PRESSURE_MODULE_FACTOR = 5.0
-PRESSURE_CALIBRATION_SLOPE = 1.0
-PRESSURE_CALIBRATION_INTERCEPT = 0.0
-PRESSURE_CALIBRATION_OFFSET = 0.0
-ERROR_VOLTAGE_SENSOR = 0.0
 PRESSURE_SLOPE = 50.0
 PRESSURE_INTERCEPT = -150.0
 
@@ -669,24 +660,15 @@ class RespirometerNode:
             self.ads_available = True
             avg_counts = int(total / PRESSURE_ADC_SAMPLES)
 
-            if avg_counts >= ADS_SATURATION_COUNT:
-                self.invalidate_pressure()
-                return
-
-            self.pressure_adc_v = self.ads.compute_volts(avg_counts) + ERROR_VOLTAGE_SENSOR
+            self.pressure_adc_v = self.ads.compute_volts(avg_counts)
             v_sens = self.pressure_adc_v * PRESSURE_MODULE_FACTOR
             self.pressure_sensor_v = v_sens
 
-            if is_finite(v_sens) and MIN_VALID_PRESSURE_SENSOR_V <= v_sens <= MAX_VALID_PRESSURE_SENSOR_V:
+            if is_finite(v_sens):
                 self.pressure_available = True
                 self.pressure_raw_kpa = (PRESSURE_SLOPE * v_sens) + PRESSURE_INTERCEPT
                 self.pressure_kpa = self.pressure_raw_kpa
-                corr = (
-                    PRESSURE_CALIBRATION_SLOPE * self.pressure_kpa
-                    + PRESSURE_CALIBRATION_INTERCEPT
-                    + PRESSURE_CALIBRATION_OFFSET
-                )
-                self.pressure_corrected_kpa = clamp(corr, PRESSURE_MIN_KPA, PRESSURE_MAX_KPA)
+                self.pressure_corrected_kpa = self.pressure_raw_kpa
                 self.pressure_corrected_mpa = self.pressure_corrected_kpa / 1000.0
             else:
                 self.pressure_available = False
