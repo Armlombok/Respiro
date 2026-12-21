@@ -72,7 +72,7 @@ COLOR_WARN = "#F87171"
 COLOR_OK = "#22C55E"
 GRAPH_API_URL = (
     "https://script.google.com/macros/s/"
-    "AKfycbwWKTKMs-cY_IhsWdWRIninFB2lxziJbZUIuzR9NTB4F-pGXuTUNPjMVElwWI-8yUwt0w/exec"
+    "AKfycbw0u35KRPQnHB_0lHdtc3vq8uPpSgy71lrqzczQ03BhpQIjFsNYWg6ycuq0DxXsjUv8eQ/exec"
 )
 GRAPH_REFRESH_SECONDS = 10
 GRAPH_GAP_SECONDS = 90

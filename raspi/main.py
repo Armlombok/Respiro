@@ -29,7 +29,7 @@ from o2_calibration import OxygenFreshAirCalibration, consume_oxygen_request
 # ==================== GOOGLE SHEETS CONFIGURATION ====================
 GOOGLE_SCRIPT_URL = (
     "https://script.google.com/macros/s/"
-    "AKfycbwWKTKMs-cY_IhsWdWRIninFB2lxziJbZUIuzR9NTB4F-pGXuTUNPjMVElwWI-8yUwt0w/exec"
+    "AKfycbw0u35KRPQnHB_0lHdtc3vq8uPpSgy71lrqzczQ03BhpQIjFsNYWg6ycuq0DxXsjUv8eQ/exec"
 )
 LATEST_DATA_FILE = "/tmp/respiro_latest.json"
 
