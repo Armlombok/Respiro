@@ -14,7 +14,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #EDF1EE;
+  --bg: #E3EEE8;
   --surface: #FFFFFF;
   --ink: #17231E;
   --muted: #5A6A63;
@@ -123,11 +123,12 @@ button, input { font: inherit; color: inherit; }
 .readouts-foot { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 8px 18px; color: var(--muted); font-size: 0.9rem; }
 
 /* Sesi pengujian */
-.session { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 28px; align-items: end; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 16px; }
+.session { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 12px 28px; align-items: end; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 16px; }
 .session[data-active="yes"] { border-left-color: var(--accent); }
 .session h2 { margin-bottom: 4px; }
 .sess-status strong { color: var(--accent); }
-.sess-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+.sess-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; min-width: 0; }
+.sess-calibration { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 10px; }
 .sess-form label.field input { background: var(--surface); }
 #sessLabelField { width: 15rem; }
 #sessPinField { width: 8rem; }
@@ -243,7 +244,7 @@ table.data tbody tr:hover { background: var(--bg); }
   --page-glow: rgba(34, 154, 116, 0.18);
   --card-shadow: 0 6px 22px rgba(25, 65, 48, 0.11), 0 1px 4px rgba(25, 65, 48, 0.06);
   --surface-tint: rgba(24, 124, 91, 0.075);
-  --header-tint: #e3f3ea;
+  --header-tint: #D0EBDD;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -263,7 +264,7 @@ body { background-image: radial-gradient(ellipse at 12% 0%, var(--page-glow), tr
 .masthead { background: var(--header-tint); box-shadow: 0 3px 16px rgba(25, 65, 48, 0.10); }
 .readouts, .session, .panel { box-shadow: var(--card-shadow); }
 .readouts { overflow: hidden; }
-.readout { background: linear-gradient(150deg, color-mix(in srgb, var(--c) 13%, var(--surface)), var(--surface) 85%); }
+.readout { background: linear-gradient(150deg, color-mix(in srgb, var(--c) 20%, var(--surface)), var(--surface) 90%); }
 .readout .name::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 10%, transparent); }
 .readout .value { font-weight: 600; }
 .readouts-foot { background: var(--surface-tint); }
@@ -330,6 +331,8 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
       <label class="check"><input type="checkbox" id="sessRemember"> Ingat PIN di browser ini</label>
       <button type="button" class="btn primary" id="sessStart">Mulai pengujian</button>
       <button type="button" class="btn primary" id="sessStop" hidden>Selesai pengujian</button>
+    </div>
+    <div class="sess-calibration" role="group" aria-label="Kalibrasi sensor">
       <button type="button" class="btn" id="co2CalStart">Kalibrasi CO₂</button>
       <button type="button" class="btn" id="co2CalCheck">Periksa status kalibrasi</button>
       <button type="button" class="btn" id="o2CalStart">Kalibrasi O₂</button>
