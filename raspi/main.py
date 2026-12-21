@@ -75,6 +75,9 @@ CO2_CALIBRATION_INTERCEPT = 0.0
 PRESSURE_MODULE_FACTOR = 5.0
 PRESSURE_SLOPE = 50.0
 PRESSURE_INTERCEPT = -150.0
+# Kalibrasi: x adalah tekanan Raspberry Pi, y adalah tekanan acuan (kPa).
+PRESSURE_CALIBRATION_SLOPE = 1.0472
+PRESSURE_CALIBRATION_INTERCEPT = 5.9836
 
 FIRMWARE_VERSION = "CAS_Research_V1.2_RASPI_PYTHON"
 CO2_SENSOR_MODEL = "SprintIR-W_GC-0018"
@@ -668,7 +671,10 @@ class RespirometerNode:
                 self.pressure_available = True
                 self.pressure_raw_kpa = (PRESSURE_SLOPE * v_sens) + PRESSURE_INTERCEPT
                 self.pressure_kpa = self.pressure_raw_kpa
-                self.pressure_corrected_kpa = self.pressure_raw_kpa
+                self.pressure_corrected_kpa = (
+                    PRESSURE_CALIBRATION_SLOPE * self.pressure_raw_kpa
+                    + PRESSURE_CALIBRATION_INTERCEPT
+                )
                 self.pressure_corrected_mpa = self.pressure_corrected_kpa / 1000.0
             else:
                 self.pressure_available = False

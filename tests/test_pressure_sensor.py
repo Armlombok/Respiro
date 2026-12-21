@@ -24,15 +24,17 @@ class PressureSensorTests(unittest.TestCase):
                 self.sample(volts)
                 self.assertTrue(self.node.pressure_available)
                 self.assertAlmostEqual(self.node.pressure_raw_kpa, expected)
-                self.assertAlmostEqual(self.node.pressure_corrected_kpa, expected)
-                self.assertAlmostEqual(self.node.pressure_corrected_mpa, expected / 1000)
+                calibrated = 1.0472 * expected + 5.9836
+                self.assertAlmostEqual(self.node.pressure_corrected_kpa, calibrated)
+                self.assertAlmostEqual(self.node.pressure_corrected_mpa, calibrated / 1000)
 
     def test_extrapolates_without_clamping_or_voltage_filter(self):
         for voltage, expected in ((0.0, -150.0), (0.8, -110.0), (5.1, 105.0)):
             with self.subTest(voltage=voltage):
                 self.sample(voltage)
                 self.assertTrue(self.node.pressure_available)
-                self.assertAlmostEqual(self.node.pressure_corrected_kpa, expected)
+                self.assertAlmostEqual(self.node.pressure_raw_kpa, expected)
+                self.assertAlmostEqual(self.node.pressure_corrected_kpa, 1.0472 * expected + 5.9836)
 
     def test_nonfinite_input_is_not_reported(self):
         self.node.ads.compute_volts.return_value = float('nan')
@@ -48,7 +50,8 @@ class PressureSensorTests(unittest.TestCase):
             self.node.ads.read_single_ended.return_value = counts
             self.node.read_pressure()
             self.assertTrue(self.node.pressure_available)
-            self.assertAlmostEqual(self.node.pressure_corrected_kpa, expected, delta=0.01)
+            self.assertAlmostEqual(self.node.pressure_raw_kpa, expected, delta=0.01)
+            self.assertAlmostEqual(self.node.pressure_corrected_kpa, 1.0472 * expected + 5.9836, delta=0.01)
 
 
 if __name__ == '__main__':
