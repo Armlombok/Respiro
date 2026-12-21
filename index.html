@@ -295,9 +295,12 @@ table.data tbody tr:hover { background: var(--bg); }
       <button type="button" class="btn primary" id="sessStop" hidden>Selesai pengujian</button>
       <button type="button" class="btn" id="co2CalStart">Kalibrasi CO₂</button>
       <button type="button" class="btn" id="co2CalCheck">Periksa status kalibrasi</button>
+      <button type="button" class="btn" id="o2CalStart">Kalibrasi O₂</button>
+      <button type="button" class="btn" id="o2CalCheck">Periksa status O₂</button>
     </div>
     <p class="note sess-msg" id="sessMsg" role="status" aria-live="polite"></p>
     <p class="note sess-msg" id="co2CalMsg" role="status" aria-live="polite"></p>
+    <p class="note sess-msg" id="o2CalMsg" role="status" aria-live="polite"></p>
   </section>
 
   <div class="rangebar">
@@ -1323,10 +1326,66 @@ $("co2CalCheck").addEventListener("click", () => {
   co2CalId = null;
   checkCo2Calibration();
 });
+let o2CalTimer = null;
+let o2CalId = null;
+function showO2CalStatus(state) {
+  const el = $("o2CalMsg");
+  if (!state) { el.textContent = "Belum ada permintaan kalibrasi O₂."; return false; }
+  const messages = {
+    queued: "Permintaan O₂ diterima; menunggu Raspberry Pi.",
+    dispatched: "Raspberry Pi mengambil permintaan; menunggu status modul O₂.",
+    acknowledged: "Status kalibrasi 20,9% terpasang. Verifikasi dengan acuan; ini bukan bukti akurasi.",
+    rejected: "Permintaan O₂ ditolak. Periksa sensor dan sesi pengujian.",
+    uncertain: "Hasil O₂ tidak pasti atau status sudah aktif sebelumnya. Verifikasi sebelum mengulangi."
+  };
+  el.textContent = messages[state.status] || "Status kalibrasi O₂ tidak dikenal.";
+  return state.status === "queued" || state.status === "dispatched";
+}
+async function checkO2Calibration() {
+  const pin = $("sessPin").value.trim();
+  if (!pin) { $("o2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
+  try {
+    const result = await adminPost({action: "o2CalibrationStatus", pin});
+    const state = result.calibration;
+    if (o2CalId && state && state.id !== o2CalId) {
+      $("o2CalMsg").textContent = "Status permintaan O₂ berubah. Periksa sensor sebelum mengulangi.";
+      return;
+    }
+    if (showO2CalStatus(state)) o2CalTimer = setTimeout(checkO2Calibration, 5000);
+  } catch (error) {
+    $("o2CalMsg").textContent = "Status O₂ tidak dapat dipastikan. Periksa sensor sebelum mengulangi: " + error.message;
+  }
+}
+$("o2CalStart").addEventListener("click", async () => {
+  const pin = $("sessPin").value.trim();
+  if (!pin) { $("o2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
+  if (!window.confirm("KALIBRASI O₂: Pastikan probe dalam udara segar normal (sekitar 20,9% O₂), " +
+      "pembacaan stabil, dan sesi pengujian telah diakhiri. Kalibrasi mengubah pengaturan modul. Lanjutkan?")) return;
+  clearTimeout(o2CalTimer);
+  $("o2CalStart").disabled = true;
+  try {
+    const result = await adminPost({action: "o2CalibrationRequest", pin});
+    o2CalId = result.calibration && result.calibration.id;
+    showO2CalStatus(result.calibration);
+    o2CalTimer = setTimeout(checkO2Calibration, 5000);
+  } catch (error) {
+    $("o2CalMsg").textContent = "Permintaan O₂ mungkin sudah diterima. Periksa status sebelum mengulangi: " + error.message;
+  } finally {
+    $("o2CalStart").disabled = false;
+  }
+});
+$("o2CalCheck").addEventListener("click", () => {
+  clearTimeout(o2CalTimer);
+  o2CalId = null;
+  checkO2Calibration();
+});
 if (DEMO) {
   $("co2CalStart").disabled = true;
   $("co2CalCheck").disabled = true;
   $("co2CalMsg").textContent = "Kalibrasi tidak tersedia dalam mode demo.";
+  $("o2CalStart").disabled = true;
+  $("o2CalCheck").disabled = true;
+  $("o2CalMsg").textContent = "Kalibrasi O₂ tidak tersedia dalam mode demo.";
 }
 function setSessMsg(text, st = "") {
   const el = $("sessMsg");

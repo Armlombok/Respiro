@@ -1,4 +1,4 @@
-# Persiapan kalibrasi CO₂ dari dashboard
+# Persiapan kalibrasi CO₂ dan O₂ dari dashboard
 
 GUI Raspberry Pi dapat meminta kalibrasi lokal tanpa konfigurasi dashboard.
 Untuk menggunakan dashboard, perubahan Apps Script di bawah juga diperlukan.
@@ -6,17 +6,20 @@ Jangan kirim PIN melalui chat atau menyimpannya di repositori.
 
 1. Di proyek Apps Script yang sama dengan dashboard, tambahkan file skrip baru
    `Co2Calibration` dan salin isi `apps-script/Co2Calibration.gs` ke file itu.
-   Jangan mengganti fungsi atau PIN yang sudah ada.
+   Jika file tersebut sudah dipasang untuk CO₂, perbarui isinya dengan versi
+   terbaru; jangan membuat dua salinan. Jangan mengganti fungsi atau PIN lain.
 2. Di `Code.gs`, temukan `handleSessionCommand_`. Tepat setelah pemeriksaan PIN
    berhasil, **sebelum** `const lock = LockService.getScriptLock()`, tambahkan:
 
    ```javascript
-   if (String(req.action || '').startsWith('co2Calibration')) {
+   if (/^(co2|o2)Calibration/.test(String(req.action || ''))) {
      return handleCo2Calibration_(req);
    }
    ```
 
-   Pemeriksaan PIN harus tetap berada sebelum baris tersebut. Jangan memanggil
+   Jika sebelumnya sudah menambahkan pemeriksaan yang hanya mencakup
+   `co2Calibration`, ganti pemeriksaan itu dengan versi di atas agar O₂ juga
+   dikenali. Pemeriksaan PIN harus tetap berada sebelum baris tersebut. Jangan memanggil
    `handleCo2Calibration_` dari `doGet` atau rute lain yang tidak memeriksa PIN.
 3. Simpan lalu gunakan Deploy → Manage deployments → Edit → New version →
    Deploy untuk memperbarui deployment yang sama. Memperbarui file di GitHub
@@ -47,8 +50,9 @@ Jangan kirim PIN melalui chat atau menyimpannya di repositori.
    File ini berisi PIN dalam bentuk teks dan dapat dibaca oleh pemilik akun
    Raspberry Pi serta administrator sistem. Jika PIN diganti, perbarui file
    tersebut secara aman. Tanpa file ini, permintaan dari dashboard tidak akan
-  diambil oleh Raspberry Pi; kalibrasi lokal GUI tetap dapat digunakan. Setelah
-  file disiapkan, Raspberry Pi memeriksa permintaan kira-kira setiap 15 detik.
+   diambil oleh Raspberry Pi; kalibrasi lokal GUI tetap dapat digunakan. Setelah
+   file disiapkan, Raspberry Pi memeriksa permintaan tiap jenis sensor secara
+   bergantian, kira-kira setiap 30 detik untuk masing-masing sensor.
 
 Perintah `G` baru dikirim setelah operator mengonfirmasi kondisi udara segar.
 Tombol meminta skala dan data CO₂ valid dan menolak ketika sesi diketahui aktif.
@@ -57,3 +61,12 @@ konsentrasi acuan. Balasan yang tidak diterima menghasilkan status tidak pasti;
 jangan otomatis mengulangi perintah. Jika Raspberry Pi atau koneksi terputus,
 permintaan yang tidak diselesaikan menjadi tidak pasti setelah dua menit dan
 tidak dieksekusi ulang otomatis. Gunakan gas acuan untuk memverifikasi hasil.
+
+Kalibrasi O₂ memakai perintah udara segar 20,9% pada modul DFRobot
+EOxygenSensor. Sebelum meminta kalibrasi, tempatkan probe di udara segar dan
+biarkan pembacaan stabil. Tidak ada perintah untuk menghapus kalibrasi lama.
+Program menunggu status modul tanpa mengulang perintah. Jika status 20,9%
+sudah aktif sebelumnya atau tidak dapat dipastikan, hasil ditandai "tidak
+pasti"; jangan menganggapnya gagal atau mengulangi tanpa pemeriksaan.
+Offset perangkat lunak O₂ lama dinonaktifkan, sehingga nilai baru akan
+berbeda bahkan sebelum kalibrasi dilakukan. Verifikasi dengan acuan tepercaya.

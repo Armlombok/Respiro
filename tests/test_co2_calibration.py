@@ -116,7 +116,7 @@ class CalibrationTests(unittest.TestCase):
         node.remote_calibration_inflight = True
         node.remote_calibration_next_poll = time.monotonic() + 60
         node.remote_calibration_results = queue.Queue()
-        node.remote_calibration_results.put(({"calibration": {"id": "abc", "status": "dispatched"}}, time.monotonic()))
+        node.remote_calibration_results.put(("co2", {"calibration": {"id": "abc", "status": "dispatched"}}, time.monotonic()))
         node.send_remote_calibration_result = Mock()
         node.poll_remote_calibration()
         self.port.write.assert_called_once_with(b"G\r\n")
