@@ -59,15 +59,15 @@ DASHBOARD_QR = (
 )
 
 # Palet warna (Dark Theme agar nyaman di layar 5 inch)
-BG_MAIN = "#0F172A"
-BG_CARD = "#1E293B"
+BG_MAIN = "#071E26"
+BG_CARD = "#153A43"
 TEXT_WHITE = "#F8FAFC"
-TEXT_MUTED = "#94A3B8"
-ACCENT_CO2 = "#38BDF8"
-ACCENT_O2 = "#4ADE80"
-ACCENT_TEMP = "#FB923C"
-ACCENT_RH = "#60A5FA"
-ACCENT_PRESS = "#C084FC"
+TEXT_MUTED = "#B2CFD0"
+ACCENT_CO2 = "#5DDDF3"
+ACCENT_O2 = "#91E6B0"
+ACCENT_TEMP = "#FFC278"
+ACCENT_RH = "#9EC8FF"
+ACCENT_PRESS = "#D8B5FF"
 COLOR_WARN = "#F87171"
 COLOR_OK = "#22C55E"
 GRAPH_API_URL = (
@@ -533,7 +533,7 @@ class RespiroGUI:
             self.qr_panel = None
 
     def create_card(self, parent, title, unit, accent, row, col, colspan=1):
-        card = tk.Frame(parent, bg=BG_CARD, highlightbackground="#334155", highlightthickness=1)
+        card = tk.Frame(parent, bg=BG_CARD, highlightbackground=accent, highlightthickness=1)
         card.grid(row=row, column=col, columnspan=colspan, sticky="nsew", padx=6, pady=6)
 
         # Garis aksen di atas kartu
