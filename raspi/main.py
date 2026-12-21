@@ -236,6 +236,7 @@ class RespirometerNode:
         self.co2_recovery_step = 0
         self.co2_recovery_in_progress = False
         self.co2_recovery_attempted = False
+        self.co2_scale_request_last = None
         self.co2_measurement_count = 0
 
         self.last_sensor_read = 0.0
@@ -412,6 +413,17 @@ class RespirometerNode:
         has_recent = self.co2_has_reading and (now - self.co2_last_update) <= CO2_RECOVERY_TIMEOUT_S
 
         if has_recent and not self.co2_recovery_in_progress:
+            # Frame Z saja tidak cukup: skala tetap harus dijawab dan divalidasi.
+            if (not self.co2_scale_valid and
+                    (self.co2_scale_request_last is None or
+                     now - self.co2_scale_request_last >= CO2_RECOVERY_RETRY_S)):
+                self.co2_scale_request_last = now
+                try:
+                    if self.co2_serial.write(b".\r\n") != 3:
+                        raise OSError("Perintah skala tidak terkirim lengkap")
+                    print("[CO2 RECOVERY] Requesting scale; no valid scale yet.")
+                except (OSError, serial.SerialException) as error:
+                    print(f"[CO2 RECOVERY] Scale request error: {error}")
             return
         if not has_recent and not self.co2_recovery_in_progress:
             if (not self.co2_recovery_attempted) or (now - self.co2_recovery_last >= CO2_RECOVERY_RETRY_S):
@@ -432,6 +444,8 @@ class RespirometerNode:
 
         if self.co2_recovery_step < len(cmds):
             self.co2_serial.write(cmds[self.co2_recovery_step])
+            if self.co2_recovery_step == 1:
+                self.co2_scale_request_last = now
             self.co2_recovery_step += 1
             self.co2_recovery_cmd_at = now
         else:
