@@ -93,10 +93,14 @@ class RespiroGUI:
         self.root.geometry("800x480")
         self.root.attributes("-fullscreen", True)
         self.minimized = False
+        # During desktop autostart, the compositor may not yet honor fullscreen.
+        self.startup_fullscreen_pending = True
+        for delay in (300, 1500, 4000):
+            self.root.after(delay, lambda final=delay == 4000: self.ensure_startup_fullscreen(final))
         self.root.bind("<Map>", self.restore_fullscreen)
 
         # Tekan ESC untuk keluar dari mode fullscreen
-        self.root.bind("<Escape>", lambda e: self.root.attributes("-fullscreen", False))
+        self.root.bind("<Escape>", self.exit_fullscreen)
         # Tekan Q untuk menutup aplikasi
         self.root.bind("q", lambda e: self.root.destroy())
 
@@ -272,9 +276,20 @@ class RespiroGUI:
         ).pack(side="right", padx=6)
 
     def minimize(self):
+        self.startup_fullscreen_pending = False
         self.minimized = True
         self.root.attributes("-fullscreen", False)
         self.root.after(100, self.root.iconify)
+
+    def exit_fullscreen(self, event=None):
+        self.startup_fullscreen_pending = False
+        self.root.attributes("-fullscreen", False)
+
+    def ensure_startup_fullscreen(self, final=False):
+        if self.startup_fullscreen_pending and not self.minimized:
+            self.root.attributes("-fullscreen", True)
+        if final:
+            self.startup_fullscreen_pending = False
 
     def request_co2_calibration(self):
         if not self.service_instance:
