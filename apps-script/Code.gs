@@ -40,7 +40,7 @@ const SESSION_SHEET_NAME = 'Sesi';
 // Kolom H-AF menyimpan diagnostik CAS Research V1.2 + Panasonic DP-102A.
 // Nilai tekanan utama menggunakan pressure_kpa (tekanan terkoreksi dari firmware).
 const HEADERS = [
-  'Timestamp', 'CO2', 'O2', 'RH', 'Suhu', 'Tekanan (kPa)', 'Label',
+  'Timestamp', 'CO2', 'O2', 'Humidity (%RH)', 'Temperature', 'Pressure (kPa)', 'Label',
   'Sample ID', 'Uptime ms', 'Device UTC', 'Firmware', 'CO2 Sensor',
   'CO2 Raw UART', 'CO2 Scale', 'CO2 Scale Valid',
   'CO2 Raw ppm', 'CO2 Corrected ppm', 'CO2 %vol', 'CO2 Valid',
@@ -60,6 +60,10 @@ const COL = {
   pressureSensorVoltage: 29, pressureAdcVoltage: 30, pressureValid: 31
 };
 const SESSION_HEADERS = ['ID', 'Label', 'Mulai', 'Selesai'];
+
+// Accept the existing Indonesian headings as well as the English headings.
+// Column positions and recorded measurements stay unchanged.
+const LEGACY_MEASUREMENT_HEADERS = {3: 'RH', 4: 'Suhu', 5: 'Tekanan (kPa)'};
 
 const MAX_ROWS_PER_REQUEST = 50000; // batas aman ukuran respons (±7 hari pada interval 15 detik)
 const TAIL_ROWS = 500;              // baris terakhir yang diperiksa untuk permintaan "since"
@@ -445,7 +449,7 @@ function getSheet_() {
 
       if (existing === '') {
         sheet.getRange(1, c + 1).setValue(HEADERS[c]);
-      } else if (existing !== HEADERS[c]) {
+      } else if (existing !== HEADERS[c] && existing !== LEGACY_MEASUREMENT_HEADERS[c]) {
         mismatches.push(
           'Kolom ' + (c + 1) + ': ditemukan "' + existing +
           '", seharusnya "' + HEADERS[c] + '"'
