@@ -245,7 +245,13 @@ class RespirometerNode:
         self.sample_counter = 0
 
         self.co2_buffer = ""
-        self.session = requests.Session()
+        # Each network worker owns a separate session; the sensor loop never waits for HTTP.
+        self.session_poll_http = requests.Session()
+        self.upload_http = requests.Session()
+        self.session_poll_results = queue.Queue(maxsize=1)
+        self.upload_results = queue.Queue(maxsize=1)
+        self.session_poll_inflight = False
+        self.upload_inflight = False
         self.service_instance = uuid.uuid4().hex
         self.co2_calibration = FreshAirCalibration()
         self.o2_calibration = OxygenFreshAirCalibration()
@@ -784,7 +790,7 @@ class RespirometerNode:
             "co2_raw_ppm": fmt_num(self.co2_raw_ppm, 2),
             "co2_corrected_ppm": fmt_num(co2_fresh, 2),
             "co2_percent_volume": fmt_num(self.co2_raw_pct_vol, 4),
-            "co2_valid": "1" if self.co2_is_fresh() else "0",
+            "co2_valid": "1" if is_finite(co2_fresh) else "0",
             "co2_filter": str(self.co2_digital_filter),
             "co2_pressure_comp": str(self.co2_pressure_comp),
             "co2_frame_interval_ms": str(self.co2_frame_interval_ms),
@@ -811,29 +817,70 @@ class RespirometerNode:
         }
 
     def upload_to_sheets(self):
+        if self.upload_inflight:
+            print("[Cloud] Upload sebelumnya masih berlangsung; sampel ini dilewati.", flush=True)
+            return False
+        # Read pending UART data before taking the snapshot on the sensor thread.
+        self.read_co2_uart()
         payload = self.make_payload()
+        self.upload_inflight = True
+        def upload():
+            try:
+                resp = self.upload_http.post(GOOGLE_SCRIPT_URL, data=payload,
+                                             timeout=HTTP_TIMEOUT_S, allow_redirects=True)
+                self.upload_results.put((True, f"HTTP {resp.status_code} | {resp.text[:120]}"))
+            except Exception as e:
+                self.upload_results.put((False, str(e)))
         try:
-            resp = self.session.post(
-                GOOGLE_SCRIPT_URL,
-                data=payload,
-                timeout=HTTP_TIMEOUT_S,
-                allow_redirects=True,
-            )
-            print(f"[Cloud] HTTP {resp.status_code} | {resp.text[:120]}")
-        except Exception as e:
-            print(f"[Cloud] Upload error: {e}")
+            threading.Thread(target=upload, daemon=True).start()
+        except RuntimeError as e:
+            self.upload_inflight = False
+            print(f"[Cloud] Gagal memulai upload: {e}", flush=True)
+            return False
+        return True
+
+    def service_upload_results(self):
+        try:
+            ok, message = self.upload_results.get_nowait()
+        except queue.Empty:
+            return
+        self.upload_inflight = False
+        print(f"[Cloud] {message if ok else 'Upload error: ' + message}", flush=True)
 
     def poll_remote_session_state(self):
+        if self.session_poll_inflight:
+            return False
         sep = "&" if "?" in GOOGLE_SCRIPT_URL else "?"
         url = f"{GOOGLE_SCRIPT_URL}{sep}action=sessions"
-        self.session_sync_ok = False
-
+        self.session_poll_inflight = True
+        def poll():
+            try:
+                resp = self.session_poll_http.get(url, timeout=HTTP_TIMEOUT_S, allow_redirects=True)
+                if resp.status_code != 200:
+                    raise ValueError(f"HTTP {resp.status_code}")
+                self.session_poll_results.put((True, resp.json(), time.monotonic()))
+            except Exception as e:
+                self.session_poll_results.put((False, str(e), time.monotonic()))
         try:
-            resp = self.session.get(url, timeout=HTTP_TIMEOUT_S, allow_redirects=True)
-            if resp.status_code != 200:
-                raise ValueError(f"HTTP {resp.status_code}")
+            threading.Thread(target=poll, daemon=True).start()
+        except RuntimeError as e:
+            self.session_poll_inflight = False
+            self.session_sync_ok = False
+            print(f"[Session] Gagal memulai pemeriksaan sesi: {e}", flush=True)
+            return False
+        return True
 
-            data = resp.json()
+    def service_session_poll_results(self):
+        try:
+            ok, data, received_at = self.session_poll_results.get_nowait()
+        except queue.Empty:
+            return
+        self.session_poll_inflight = False
+        if not ok:
+            self.session_sync_ok = False
+            print(f"[Session] Poll error: {data}", flush=True)
+            return
+        try:
             if not isinstance(data, dict) or data.get("ok") is not True:
                 raise ValueError("Respons sesi tidak valid")
             if "active" not in data:
@@ -862,12 +909,13 @@ class RespirometerNode:
             self.remote_session_active = active
             self.remote_session_label = label
             self.session_elapsed_at_poll_s = elapsed
-            self.session_state_received_at = time.monotonic()
+            self.session_state_received_at = received_at
             self.session_state_known = True
             self.session_sync_ok = True
 
         except Exception as e:
             # Pertahankan status terakhir agar gangguan jaringan tidak mereset sesi.
+            self.session_sync_ok = False
             print(f"[Session] Poll error: {e}")
 
     def is_fast_window(self) -> bool:
@@ -894,6 +942,8 @@ class RespirometerNode:
 
         while True:
             self.read_co2_uart()
+            self.service_session_poll_results()
+            self.service_upload_results()
             if self.co2_calibration.state == "pending" and self.co2_calibration.update() == "uncertain":
                 self.finish_calibration("uncertain")
             if self.o2_calibration.state == "pending":
