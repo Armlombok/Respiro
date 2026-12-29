@@ -232,15 +232,15 @@ class RespiroGUI:
             grid, "O₂", "% vol", ACCENT_O2, row=0, col=2, colspan=2
         )
         self.val_press, self.sub_press = self.create_card(
-            grid, "TEKANAN", "kPa", ACCENT_PRESS, row=0, col=4, colspan=2
+            grid, "PRESSURE", "kPa", ACCENT_PRESS, row=0, col=4, colspan=2
         )
 
         # Baris 2: Suhu (3 col), Kelembapan (3 col)
         self.val_temp, self.sub_temp = self.create_card(
-            grid, "SUHU", "°C", ACCENT_TEMP, row=1, col=0, colspan=3
+            grid, "TEMP", "°C", ACCENT_TEMP, row=1, col=0, colspan=3
         )
         self.val_rh, self.sub_rh = self.create_card(
-            grid, "KELEMBAPAN", "% RH", ACCENT_RH, row=1, col=3, colspan=3
+            grid, "HUMIDITY", "% RH", ACCENT_RH, row=1, col=3, colspan=3
         )
 
         # ---- FOOTER ----
@@ -270,7 +270,7 @@ class RespiroGUI:
         ).pack(side="right")
 
         tk.Button(
-            footer, text="GRAFIK", command=self.show_graph,
+            footer, text="GRAPH", command=self.show_graph,
             font=("DejaVu Sans", 11, "bold"), fg=BG_MAIN,
             bg=ACCENT_O2, relief="flat", padx=14, pady=5,
         ).pack(side="right", padx=6)
