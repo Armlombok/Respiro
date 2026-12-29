@@ -4,6 +4,19 @@ GUI Raspberry Pi dapat meminta kalibrasi lokal tanpa konfigurasi dashboard.
 Untuk menggunakan dashboard, perubahan Apps Script di bawah juga diperlukan.
 Jangan kirim PIN melalui chat atau menyimpannya di repositori.
 
+`Code.gs` sekarang adalah **program lengkap** yang sudah menyertakan handler
+kalibrasi di dalamnya. Jika menggunakan file lengkap itu, jangan tambahkan
+`Co2Calibration.gs` ke proyek Apps Script yang sama karena akan menduplikasi
+konstanta dan fungsi. Setelah menyalin `Code.gs`, isi `ADMIN_PIN` secara
+pribadi dengan PIN yang sama dengan konfigurasi Raspberry Pi dan dashboard.
+`SPREADSHEET_ID` kosong untuk skrip yang terikat ke spreadsheet; untuk skrip
+standalone, isi ID spreadsheet Raspberry Pi secara pribadi. Terbitkan versi
+baru deployment yang sama dan uji penerimaan data dan sesi.
+
+Instruksi berikut berlaku untuk alternatif **modular**, yaitu mempertahankan
+kode utama yang sudah ada dan menambahkan `Co2Calibration.gs` secara terpisah;
+jangan gunakan alternatif ini bersamaan dengan `Code.gs` lengkap di atas.
+
 1. Di proyek Apps Script yang sama dengan dashboard, tambahkan file skrip baru
    `Co2Calibration` dan salin isi `apps-script/Co2Calibration.gs` ke file itu.
    Jika file tersebut sudah dipasang untuk CO₂, perbarui isinya dengan versi
