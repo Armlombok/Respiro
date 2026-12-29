@@ -314,9 +314,9 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
   <section class="readouts" aria-label="Pembacaan terakhir">
     <div class="readout" style="--c: var(--co2)"><div class="name">CO₂</div><div class="value num"><span id="vCo2">—</span><span class="unit">ppm</span></div></div>
     <div class="readout" style="--c: var(--o2)"><div class="name">O₂</div><div class="value num"><span id="vO2">—</span><span class="unit">%</span></div></div>
-    <div class="readout" style="--c: var(--temp)"><div class="name">Suhu</div><div class="value num"><span id="vTemp">—</span><span class="unit">°C</span></div></div>
-    <div class="readout" style="--c: var(--rh)"><div class="name">Kelembapan</div><div class="value num"><span id="vRh">—</span><span class="unit">%RH</span></div></div>
-    <div class="readout" style="--c: var(--accent)"><div class="name">Tekanan</div><div class="value num"><span id="vPressure">—</span><span class="unit">kPa</span></div></div>
+    <div class="readout" style="--c: var(--temp)"><div class="name">Temperature</div><div class="value num"><span id="vTemp">—</span><span class="unit">°C</span></div></div>
+    <div class="readout" style="--c: var(--rh)"><div class="name">Humidity</div><div class="value num"><span id="vRh">—</span><span class="unit">%RH</span></div></div>
+    <div class="readout" style="--c: var(--accent)"><div class="name">Pressure</div><div class="value num"><span id="vPressure">—</span><span class="unit">kPa</span></div></div>
     <p class="readouts-foot" id="lastTime">Pembacaan terakhir: belum ada</p>
   </section>
 
@@ -375,7 +375,7 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
     </section>
 
     <aside class="panel calc" aria-labelledby="calcTitle">
-      <h2 id="calcTitle">Laju respirasi</h2>
+      <h2 id="calcTitle">Respiration rate</h2>
       <p class="hint">Dihitung dari kemiringan regresi linear CO₂ dan O₂ selama chamber tertutup.</p>
 
       <div class="group">
@@ -397,7 +397,7 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
           <label class="field">Volume chamber (L) <input type="number" id="pVc" min="0" step="0.001" inputmode="decimal"></label>
           <label class="field">Volume sampel (L) <input type="number" id="pVs" min="0" step="0.001" inputmode="decimal"></label>
           <label class="field">Massa sampel (kg) <input type="number" id="pM" min="0" step="0.001" inputmode="decimal"></label>
-          <label class="field">Tekanan udara (kPa) <input type="number" id="pP" min="0" step="0.1" inputmode="decimal"></label>
+          <label class="field">Air pressure (kPa) <input type="number" id="pP" min="0" step="0.1" inputmode="decimal"></label>
         </div>
         <p class="freevol" id="freeVol">Volume bebas: —</p>
       </div>
@@ -409,12 +409,12 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
 
     <div class="pair">
       <section class="panel">
-        <div class="panel-head"><h2>Suhu</h2><span class="hint">°C</span></div>
-        <div class="chart-box"><canvas id="tempChart" role="img" aria-label="Grafik suhu terhadap waktu"></canvas></div>
+        <div class="panel-head"><h2>Temperature</h2><span class="hint">°C</span></div>
+        <div class="chart-box"><canvas id="tempChart" role="img" aria-label="Temperature chart over time"></canvas></div>
       </section>
       <section class="panel">
-        <div class="panel-head"><h2>Kelembapan relatif</h2><span class="hint">%RH</span></div>
-        <div class="chart-box"><canvas id="rhChart" role="img" aria-label="Grafik kelembapan relatif terhadap waktu"></canvas></div>
+        <div class="panel-head"><h2>Relative humidity</h2><span class="hint">%RH</span></div>
+        <div class="chart-box"><canvas id="rhChart" role="img" aria-label="Relative humidity chart over time"></canvas></div>
       </section>
     </div>
 
@@ -456,7 +456,7 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
       <p class="note" id="tableNote" style="margin-bottom:8px"></p>
       <div class="table-scroll">
         <table class="data">
-          <thead><tr><th scope="col">Waktu</th><th scope="col">CO₂ (ppm)</th><th scope="col">O₂ (%)</th><th scope="col">Suhu (°C)</th><th scope="col">RH (%)</th><th scope="col">Tekanan (kPa)</th><th scope="col">Label</th></tr></thead>
+          <thead><tr><th scope="col">Waktu</th><th scope="col">CO₂ (ppm)</th><th scope="col">O₂ (%)</th><th scope="col">Temperature (°C)</th><th scope="col">RH (%)</th><th scope="col">Pressure (kPa)</th><th scope="col">Label</th></tr></thead>
           <tbody id="tableBody"></tbody>
         </table>
       </div>
@@ -931,7 +931,7 @@ function createCharts() {
   const unit = (label, y) => {
     if (label.startsWith("CO")) return `${fmt(y, 0)} ppm`;
     if (label.startsWith("O")) return `${fmt(y, 2)} %`;
-    if (label === "Suhu") return `${fmt(y, 2)} °C`;
+    if (label === "Temperature") return `${fmt(y, 2)} °C`;
     return `${fmt(y, 1)} %RH`;
   };
   charts.gas = new Chart($("gasChart"), {
@@ -947,7 +947,7 @@ function createCharts() {
   });
   charts.temp = new Chart($("tempChart"), {
     type: "line",
-    data: { datasets: [lineDs("Suhu", theme.temp, "y")] },
+    data: { datasets: [lineDs("Temperature", theme.temp, "y")] },
     options: baseOptions({ y: yScale("left", theme.temp, "°C") }, unit)
   });
   charts.rh = new Chart($("rhChart"), {
