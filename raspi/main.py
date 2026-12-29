@@ -3,7 +3,7 @@
 CAS Research Firmware V1.2 - Raspberry Pi Python Edition
 Sensors:
   - CO2:      GSS SprintIR-W GC-0018 (0-100% CO2) via UART (/dev/serial0, 9600 8N1)
-  - Pressure: Panasonic DP-101A (1-5V, -100 to +100 kPa) via ADS1115 (0x48, A0, divider 5:1)
+  - Pressure: Wisner WPT-83G (0.5-4.5V, -100 to +100 kPa) via ADS1115 (0x48, A0, divider 5:1)
   - O2:       DFRobot EOxygen Sensor I2C (address 0x73 / E_OXYGEN_ADDRESS_3)
   - Temp/RH:  SHT31 I2C (address 0x44)
 Output:
@@ -74,14 +74,14 @@ CO2_CALIBRATION_INTERCEPT = 0.0
 
 PRESSURE_MODULE_FACTOR = 5.0
 PRESSURE_SLOPE = 50.0
-PRESSURE_INTERCEPT = -150.0
+PRESSURE_INTERCEPT = -125.0
 # Kalibrasi: x adalah tekanan Raspberry Pi, y adalah tekanan acuan (kPa).
-PRESSURE_CALIBRATION_SLOPE = 1.0472
-PRESSURE_CALIBRATION_INTERCEPT = 5.9836
+PRESSURE_CALIBRATION_SLOPE = 0.997
+PRESSURE_CALIBRATION_INTERCEPT = 0.102
 
 FIRMWARE_VERSION = "CAS_Research_V1.2_RASPI_PYTHON"
 CO2_SENSOR_MODEL = "SprintIR-W_GC-0018"
-PRESSURE_SENSOR_MODEL = "Panasonic_DP-101A"
+PRESSURE_SENSOR_MODEL = "Wisner_WPT-83G"
 
 START_MONOTONIC = time.monotonic()
 

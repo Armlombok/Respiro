@@ -18,23 +18,23 @@ class PressureSensorTests(unittest.TestCase):
         self.node.ads.compute_volts.return_value = sensor_voltage / main.PRESSURE_MODULE_FACTOR
         self.node.read_pressure()
 
-    def test_dp101a_linear_points(self):
-        for volts, expected in ((1.0, -100.0), (2.0, -50.0), (3.0, 0.0), (3.01, 0.5), (4.0, 50.0), (5.0, 100.0)):
+    def test_wisner_linear_points(self):
+        for volts, expected in ((0.5, -100.0), (1.5, -50.0), (2.5, 0.0), (2.51, 0.5), (3.5, 50.0), (4.5, 100.0)):
             with self.subTest(volts=volts):
                 self.sample(volts)
                 self.assertTrue(self.node.pressure_available)
                 self.assertAlmostEqual(self.node.pressure_raw_kpa, expected)
-                calibrated = 1.0472 * expected + 5.9836
+                calibrated = 0.997 * expected + 0.102
                 self.assertAlmostEqual(self.node.pressure_corrected_kpa, calibrated)
                 self.assertAlmostEqual(self.node.pressure_corrected_mpa, calibrated / 1000)
 
     def test_extrapolates_without_clamping_or_voltage_filter(self):
-        for voltage, expected in ((0.0, -150.0), (0.8, -110.0), (5.1, 105.0)):
+        for voltage, expected in ((0.0, -125.0), (0.3, -110.0), (4.7, 110.0)):
             with self.subTest(voltage=voltage):
                 self.sample(voltage)
                 self.assertTrue(self.node.pressure_available)
                 self.assertAlmostEqual(self.node.pressure_raw_kpa, expected)
-                self.assertAlmostEqual(self.node.pressure_corrected_kpa, 1.0472 * expected + 5.9836)
+                self.assertAlmostEqual(self.node.pressure_corrected_kpa, 0.997 * expected + 0.102)
 
     def test_nonfinite_input_is_not_reported(self):
         self.node.ads.compute_volts.return_value = float('nan')
@@ -45,13 +45,13 @@ class PressureSensorTests(unittest.TestCase):
     def test_real_adc_quantization_at_endpoints(self):
         adc = main.ADS1115Driver(None)
         self.node.ads.compute_volts.side_effect = adc.compute_volts
-        for voltage, expected in ((1.0, -100.0), (3.0, 0.0), (5.0, 100.0)):
+        for voltage, expected in ((0.5, -100.0), (2.5, 0.0), (4.5, 100.0)):
             counts = round((voltage / main.PRESSURE_MODULE_FACTOR) * 32768 / adc.FS_VOLTAGE)
             self.node.ads.read_single_ended.return_value = counts
             self.node.read_pressure()
             self.assertTrue(self.node.pressure_available)
             self.assertAlmostEqual(self.node.pressure_raw_kpa, expected, delta=0.01)
-            self.assertAlmostEqual(self.node.pressure_corrected_kpa, 1.0472 * expected + 5.9836, delta=0.01)
+            self.assertAlmostEqual(self.node.pressure_corrected_kpa, 0.997 * expected + 0.102, delta=0.01)
 
 
 if __name__ == '__main__':
