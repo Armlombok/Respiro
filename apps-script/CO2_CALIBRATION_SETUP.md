@@ -23,7 +23,9 @@ Jangan kirim PIN melalui chat atau menyimpannya di repositori.
    `handleCo2Calibration_` dari `doGet` atau rute lain yang tidak memeriksa PIN.
 3. Simpan lalu gunakan Deploy → Manage deployments → Edit → New version →
    Deploy untuk memperbarui deployment yang sama. Memperbarui file di GitHub
-   tidak otomatis memperbarui Apps Script.
+   tidak otomatis memperbarui Apps Script. Kalibrasi O₂ dua tahap memerlukan
+   versi terbaru file ini; protokol V2 dipisahkan agar firmware lama tidak
+   salah menganggap tahap O₂ murni sebagai kalibrasi udara segar.
 4. Di Raspberry Pi sebagai pengguna yang menjalankan `respirometer.service`,
    simpan PIN administrator dashboard yang sama dalam file privat. Perintah
    ini meminta PIN secara tersembunyi dan tidak menimpa file yang sudah ada:
@@ -62,11 +64,17 @@ jangan otomatis mengulangi perintah. Jika Raspberry Pi atau koneksi terputus,
 permintaan yang tidak diselesaikan menjadi tidak pasti setelah dua menit dan
 tidak dieksekusi ulang otomatis. Gunakan gas acuan untuk memverifikasi hasil.
 
-Kalibrasi O₂ menghitung faktor dari pembacaan mentah di udara segar 20,9%
-dan menyimpannya di `~/.local/share/respiro/o2_calibration.json`, di luar repo.
+Kalibrasi O₂ tahap pertama menghitung faktor dari pembacaan mentah di udara
+segar 20,9%. Tahap kedua opsional memakai pembacaan mentah O₂ murni, dengan
+asumsi konsentrasi acuan 100%, untuk menghitung koreksi linear dari dua titik.
+Hasil disimpan di `~/.local/share/respiro/o2_calibration.json`, di luar repo.
+Kalibrasi udara segar baru mengganti koreksi dua titik sebelumnya. Faktor
+satu titik yang sudah disimpan sebelumnya tetap dapat dimuat dan digunakan.
+Pembacaan mentah 100% mungkin jenuh; itu bukan bukti akurasi titik murni atau
+nilai di antaranya. Verifikasi dengan gas acuan lain bila tersedia.
 Perintah kalibrasi internal modul tidak dikirim. Sebelum kalibrasi pertama,
 jika pernah memakai kalibrasi internal, matikan dan putuskan daya modul agar
 kalibrasi lama tidak memengaruhi nilai yang dipakai; perilaku modul setelah
 daya putus harus diverifikasi. Tempatkan probe di udara segar dan tunggu hingga
-stabil. Verifikasi hasil dengan acuan dan setelah daya diputus. Faktor satu
-titik tidak menjamin akurasi pada konsentrasi lain atau setelah ganti modul.
+stabil. Verifikasi hasil dengan acuan dan setelah daya diputus; ulangi
+kalibrasi bila modul diganti.

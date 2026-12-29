@@ -18,20 +18,23 @@ function handleCo2Calibration_(req) {
     let state = raw ? JSON.parse(raw) : null;
     const now = Date.now();
     const isO2 = String(req.action || '').startsWith('o2Calibration');
-    const requestedSensor = isO2 ? 'o2' : 'co2';
+    const requestedSensor = isO2 ? (String(req.action).startsWith('o2CalibrationV2') ? 'o2_v2' : 'o2') : 'co2';
     if (state && (state.status === 'queued' || state.status === 'dispatched') &&
         now - state.created > CO2_CALIBRATION_TTL_MS) {
       state.status = 'uncertain';
       props.setProperty(CO2_CALIBRATION_KEY, JSON.stringify(state));
     }
-    if (req.action === 'co2CalibrationRequest' || req.action === 'o2CalibrationRequest') {
+    if (req.action === 'co2CalibrationRequest' || req.action === 'o2CalibrationRequest' || req.action === 'o2CalibrationV2Request') {
+      if (requestedSensor === 'o2_v2' && !['air', 'pure'].includes(req.stage))
+        return json_({ok: false, error: 'Pilih tahap kalibrasi O₂ yang valid.'});
       if (getActive_())
         return json_({ok: false, error: 'Akhiri sesi pengujian sebelum kalibrasi.'});
       if (state && (state.status === 'queued' || state.status === 'dispatched'))
         return json_({ok: false, error: 'Kalibrasi sebelumnya masih menunggu.'});
       state = {id: Utilities.getUuid(), status: 'queued', created: now, sensor: requestedSensor};
+      if (requestedSensor === 'o2_v2') state.stage = req.stage;
       props.setProperty(CO2_CALIBRATION_KEY, JSON.stringify(state));
-    } else if (req.action === 'co2CalibrationClaim' || req.action === 'o2CalibrationClaim') {
+    } else if (req.action === 'co2CalibrationClaim' || req.action === 'o2CalibrationClaim' || req.action === 'o2CalibrationV2Claim') {
       if (!state || state.status !== 'queued') return json_({ok: true, calibration: null});
       if ((state.sensor || 'co2') !== requestedSensor) return json_({ok: true, calibration: null});
       if (getActive_()) {
@@ -41,7 +44,7 @@ function handleCo2Calibration_(req) {
       }
       state.status = 'dispatched';
       props.setProperty(CO2_CALIBRATION_KEY, JSON.stringify(state));
-    } else if (req.action === 'co2CalibrationResult' || req.action === 'o2CalibrationResult') {
+    } else if (req.action === 'co2CalibrationResult' || req.action === 'o2CalibrationResult' || req.action === 'o2CalibrationV2Result') {
       if (!state || state.id !== req.id || state.status !== 'dispatched')
         return json_({ok: false, error: 'Permintaan kalibrasi tidak aktif.'});
       if ((state.sensor || 'co2') !== requestedSensor)
@@ -51,7 +54,7 @@ function handleCo2Calibration_(req) {
       state.status = req.status;
       state.completed = now;
       props.setProperty(CO2_CALIBRATION_KEY, JSON.stringify(state));
-    } else if (req.action !== 'co2CalibrationStatus' && req.action !== 'o2CalibrationStatus') {
+    } else if (req.action !== 'co2CalibrationStatus' && req.action !== 'o2CalibrationStatus' && req.action !== 'o2CalibrationV2Status') {
       return json_({ok: false, error: 'Perintah kalibrasi tidak dikenal.'});
     }
     if (state && (state.sensor || 'co2') !== requestedSensor)

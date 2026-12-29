@@ -11,11 +11,15 @@ import uuid
 REQUEST_PATH = "/tmp/respiro-co2-calibration-request.json"
 
 
-def queue_local_request(instance, path=REQUEST_PATH):
+def queue_local_request(instance, path=REQUEST_PATH, stage=None):
     """Publish one request atomically; do not replace a pending request."""
     if not isinstance(instance, str) or not instance:
         raise ValueError("Service sensor belum siap")
     request = {"id": uuid.uuid4().hex, "created": time.time(), "instance": instance}
+    if stage is not None:
+        if stage not in ("air", "pure"):
+            raise ValueError("Tahap kalibrasi tidak dikenal")
+        request["stage"] = stage
     fd, temporary = tempfile.mkstemp(prefix=".respiro-cal-", dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
@@ -28,7 +32,7 @@ def queue_local_request(instance, path=REQUEST_PATH):
     return request["id"]
 
 
-def consume_local_request(path=REQUEST_PATH, now=None):
+def consume_local_request(path=REQUEST_PATH, now=None, include_stage=False):
     """Consume a same-user request once, rejecting stale or malformed files."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -48,7 +52,10 @@ def consume_local_request(path=REQUEST_PATH, now=None):
         if (not isinstance(request_id, str) or len(request_id) != 32 or
                 not isinstance(created, (int, float)) or not isinstance(instance, str) or not instance):
             raise ValueError("Isi permintaan kalibrasi tidak valid")
-        return request_id, 0 <= current - created <= 30, instance
+        result = (request_id, 0 <= current - created <= 30, instance)
+        if include_stage:
+            return result + (request.get("stage"),)
+        return result
     finally:
         if fd is not None:
             os.close(fd)

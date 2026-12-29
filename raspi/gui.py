@@ -320,16 +320,26 @@ class RespiroGUI:
         if self.o2_calibration_state == "pending" or self.calibration_state == "pending":
             messagebox.showwarning("Kalibrasi O₂", "Kalibrasi lain masih berlangsung.", parent=self.root)
             return
-        confirmed = messagebox.askyesno(
-            "Kalibrasi O₂ udara segar",
-            "Pastikan probe berada di udara segar normal (sekitar 20,9% O₂) "
-            "dan pembacaan sudah stabil. Akhiri sesi pengujian.\n\n"
-            "Jika pernah menggunakan kalibrasi modul lama, matikan dan cabut daya modul "
-            "sebelum kalibrasi ini. Koreksi disimpan di Raspberry Pi. Lanjutkan?", parent=self.root)
+        choice = messagebox.askyesnocancel(
+            "Tahap kalibrasi O₂",
+            "Ya: tahap 1, udara segar (20,9%).\n"
+            "Tidak: tahap 2, O₂ murni (opsional; setelah tahap 1).\n"
+            "Batal: keluar tanpa kalibrasi.", parent=self.root)
+        if choice is None:
+            return
+        stage = "air" if choice else "pure"
+        prompt = ("Tempatkan probe di udara segar (20,9%) hingga stabil. "
+                  "Jika pernah memakai kalibrasi internal modul, matikan dan cabut daya modul terlebih dahulu. "
+                  "Tahap ini mengganti kalibrasi O₂ sebelumnya." if stage == "air" else
+                  "Tempatkan probe pada O₂ murni (diasumsikan 100%) hingga stabil. "
+                  "Pastikan tahap udara segar telah selesai. Pembacaan 100% dapat mencapai batas sensor; "
+                  "akurasi titik ini dan di antaranya belum terverifikasi.")
+        confirmed = messagebox.askyesno("Konfirmasi kalibrasi O₂", prompt +
+                                         "\n\nAkhiri sesi pengujian sebelum melanjutkan. Lanjutkan?", parent=self.root)
         if not confirmed:
             return
         try:
-            self.local_o2_calibration_id = queue_oxygen_request(self.service_instance)
+            self.local_o2_calibration_id = queue_oxygen_request(self.service_instance, stage)
             self.local_o2_calibration_deadline = time.monotonic() + 45
             self.lbl_status.config(text="Permintaan O₂ dikirim; menunggu service sensor…", fg=TEXT_MUTED)
         except (OSError, ValueError) as error:

@@ -548,7 +548,7 @@ class RespirometerNode:
 
     def send_remote_calibration_result(self, request_id, status, sensor="co2"):
         threading.Thread(target=self.remote_calibration_call,
-                         args=(sensor + "CalibrationResult",), kwargs={"id": request_id, "status": status}, daemon=True).start()
+                         args=(("o2CalibrationV2Result" if sensor == "o2" else "co2CalibrationResult"),), kwargs={"id": request_id, "status": status}, daemon=True).start()
 
     def poll_remote_calibration(self):
         try:
@@ -564,7 +564,7 @@ class RespirometerNode:
                         self.send_remote_calibration_result(request_id, "rejected", sensor)
                         continue
                     if sensor == "o2":
-                        accepted, message = self.begin_o2_calibration(request_id, "dashboard")
+                        accepted, message = self.begin_o2_calibration(request_id, "dashboard", calibration.get("stage"))
                         uncertain = (self.o2_calibration_request_id == request_id and self.o2_calibration.state == "uncertain")
                     else:
                         accepted, message = self.begin_calibration(request_id, "dashboard")
@@ -581,25 +581,27 @@ class RespirometerNode:
                 sensor = getattr(self, "remote_calibration_next_sensor", "co2")
                 self.remote_calibration_next_sensor = "o2" if sensor == "co2" else "co2"
                 def claim(sensor=sensor):
-                    response = self.remote_calibration_call(sensor + "CalibrationClaim")
+                    response = self.remote_calibration_call("o2CalibrationV2Claim" if sensor == "o2" else "co2CalibrationClaim")
                     self.remote_calibration_results.put((sensor, response, time.monotonic()))
                 threading.Thread(target=claim, daemon=True).start()
 
-    def begin_o2_calibration(self, request_id, source):
+    def begin_o2_calibration(self, request_id, source, stage="air"):
         if self.o2_calibration.state == "pending" or self.co2_calibration.state == "pending":
             return False, "Kalibrasi lain sedang berlangsung"
         if self.session_state_known and self.remote_session_active:
             return False, "Akhiri sesi pengujian sebelum kalibrasi"
         if not self.oxygen_available or not is_finite(self.oxygen_raw_pct):
             return False, "Sensor O₂ belum memberikan pembacaan valid"
+        if stage not in ("air", "pure"):
+            return False, "Tahap kalibrasi tidak dikenal; perbarui Apps Script dashboard"
         self.o2_calibration_request_id = request_id
         self.o2_calibration_source = source
         try:
-            self.o2_calibration.start(self.oxygen_raw_pct)
+            self.o2_calibration.start(self.oxygen_raw_pct, stage)
             self.oxygen_available = False
             self.oxygen_raw_pct = math.nan
             self.oxygen_corrected_pct = math.nan
-            print("[O2 CAL] Faktor kalibrasi udara segar disimpan", flush=True)
+            print(f"[O2 CAL] Koreksi tahap {stage} disimpan", flush=True)
             return True, "Faktor disimpan; menunggu konfirmasi"
         except (OSError, ValueError, IndexError, RuntimeError) as error:
             print(f"[O2 CAL] Permintaan gagal atau tidak pasti: {error}", flush=True)
@@ -630,11 +632,11 @@ class RespirometerNode:
         try:
             request = consume_oxygen_request()
             if request:
-                request_id, fresh, instance = request
+                request_id, fresh, instance, stage = request
                 if not fresh or instance != self.service_instance:
                     state, message = "rejected", "Permintaan kedaluwarsa atau service dimulai ulang"
                 else:
-                    accepted, message = self.begin_o2_calibration(request_id, "gui")
+                    accepted, message = self.begin_o2_calibration(request_id, "gui", stage)
                     if accepted:
                         state = "pending"
                     elif self.o2_calibration_request_id == request_id and self.o2_calibration.state == "uncertain":

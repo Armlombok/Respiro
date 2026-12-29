@@ -336,6 +336,7 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
       <button type="button" class="btn" id="co2CalStart">Kalibrasi CO₂</button>
       <button type="button" class="btn" id="co2CalCheck">Periksa status kalibrasi</button>
       <button type="button" class="btn" id="o2CalStart">Kalibrasi O₂</button>
+      <button type="button" class="btn" id="o2CalPure">Kalibrasi O₂ murni (opsional)</button>
       <button type="button" class="btn" id="o2CalCheck">Periksa status O₂</button>
     </div>
     <p class="note sess-msg" id="sessMsg" role="status" aria-live="polite"></p>
@@ -1385,7 +1386,7 @@ async function checkO2Calibration() {
   const pin = $("sessPin").value.trim();
   if (!pin) { $("o2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
   try {
-    const result = await adminPost({action: "o2CalibrationStatus", pin});
+    const result = await adminPost({action: "o2CalibrationV2Status", pin});
     const state = result.calibration;
     if (o2CalId && state && state.id !== o2CalId) {
       $("o2CalMsg").textContent = "Status permintaan O₂ berubah. Periksa sensor sebelum mengulangi.";
@@ -1396,16 +1397,18 @@ async function checkO2Calibration() {
     $("o2CalMsg").textContent = "Status O₂ tidak dapat dipastikan. Periksa sensor sebelum mengulangi: " + error.message;
   }
 }
-$("o2CalStart").addEventListener("click", async () => {
+async function requestO2Calibration(stage) {
   const pin = $("sessPin").value.trim();
   if (!pin) { $("o2CalMsg").textContent = "Masukkan PIN administrator pada bagian sesi."; return; }
-  if (!window.confirm("KALIBRASI O₂: Pastikan probe dalam udara segar normal (sekitar 20,9% O₂), " +
-      "pembacaan stabil, dan sesi pengujian telah diakhiri. Jika pernah memakai kalibrasi modul lama, " +
-      "matikan dan cabut daya modul terlebih dahulu. Koreksi disimpan di Raspberry Pi. Lanjutkan?")) return;
+  const text = stage === "air" ?
+    "TAHAP 1: Pastikan probe di udara segar normal (20,9%) dan stabil. Jika pernah menggunakan kalibrasi modul lama, putuskan daya modul terlebih dahulu. Tahap ini mengganti kalibrasi O₂ sebelumnya." :
+    "TAHAP 2 OPSIONAL: Pastikan tahap udara segar telah selesai dan probe dalam O₂ murni (diasumsikan 100%) yang stabil. Pembacaan 100% dapat mencapai batas sensor; akurasinya dan nilai antara titik belum terverifikasi.";
+  if (!window.confirm(text + " Akhiri sesi pengujian terlebih dahulu. Lanjutkan?")) return;
   clearTimeout(o2CalTimer);
   $("o2CalStart").disabled = true;
+  $("o2CalPure").disabled = true;
   try {
-    const result = await adminPost({action: "o2CalibrationRequest", pin});
+    const result = await adminPost({action: "o2CalibrationV2Request", stage, pin});
     o2CalId = result.calibration && result.calibration.id;
     showO2CalStatus(result.calibration);
     o2CalTimer = setTimeout(checkO2Calibration, 5000);
@@ -1413,8 +1416,11 @@ $("o2CalStart").addEventListener("click", async () => {
     $("o2CalMsg").textContent = "Permintaan O₂ mungkin sudah diterima. Periksa status sebelum mengulangi: " + error.message;
   } finally {
     $("o2CalStart").disabled = false;
+    $("o2CalPure").disabled = false;
   }
-});
+}
+$("o2CalStart").addEventListener("click", () => requestO2Calibration("air"));
+$("o2CalPure").addEventListener("click", () => requestO2Calibration("pure"));
 $("o2CalCheck").addEventListener("click", () => {
   clearTimeout(o2CalTimer);
   o2CalId = null;
@@ -1425,6 +1431,7 @@ if (DEMO) {
   $("co2CalCheck").disabled = true;
   $("co2CalMsg").textContent = "Kalibrasi tidak tersedia dalam mode demo.";
   $("o2CalStart").disabled = true;
+  $("o2CalPure").disabled = true;
   $("o2CalCheck").disabled = true;
   $("o2CalMsg").textContent = "Kalibrasi O₂ tidak tersedia dalam mode demo.";
 }

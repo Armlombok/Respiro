@@ -53,4 +53,11 @@ data.set("RESPIRO_CO2_CALIBRATION", JSON.stringify({id: "legacy", status: "queue
 assert.equal(call("o2CalibrationClaim").calibration, null);
 assert.equal(call("co2CalibrationClaim").calibration.id, "legacy");
 assert.ok(queuedO2.calibration.id);
+data.clear();
+assert.equal(call("o2CalibrationV2Request", {stage: "invalid"}).ok, false);
+const pure = call("o2CalibrationV2Request", {stage: "pure"});
+assert.equal(pure.calibration.stage, "pure");
+assert.equal(call("o2CalibrationClaim").calibration, null); // Old firmware cannot claim a two-point request.
+assert.equal(call("o2CalibrationV2Claim").calibration.stage, "pure");
+assert.equal(call("o2CalibrationV2Result", {id: pure.calibration.id, status: "acknowledged"}).ok, true);
 console.log("CO₂/O₂ calibration queue: passed");
