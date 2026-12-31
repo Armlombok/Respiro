@@ -24,6 +24,7 @@
   --o2: #0B7F86;
   --temp: #A86A06;
   --rh: #2F6699;
+  --pressure: #A64025;
   --accent: #0B6636;
   --brand-yellow: #F8CF00;
   --accent-ink: #FFFFFF;
@@ -50,6 +51,7 @@
     --o2: #4FC3C8;
     --temp: #E3A84A;
     --rh: #82B0DC;
+    --pressure: #F0AC90;
     --accent: #7CC489;
     --accent-ink: #0F1613;
     --sel-fill: rgba(124, 196, 137, 0.16);
@@ -63,7 +65,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #0F1613; --surface: #17201C; --ink: #E3ECE7; --muted: #94A49D; --line: #2B3732; --grid: #222D28;
-  --co2: #B79AE3; --o2: #4FC3C8; --temp: #E3A84A; --rh: #82B0DC; --accent: #7CC489; --accent-ink: #0F1613;
+  --co2: #B79AE3; --o2: #4FC3C8; --temp: #E3A84A; --rh: #82B0DC; --pressure: #F0AC90; --accent: #7CC489; --accent-ink: #0F1613;
   --sel-fill: rgba(124, 196, 137, 0.16); --ok: #7CC489; --warn: #E9B05A; --bad: #F08A80; --warn-bg: #2E2414; --bad-bg: #331B19;
   color-scheme: dark;
 }
@@ -170,6 +172,7 @@ button, input { font: inherit; color: inherit; }
 .hero { grid-column: 1; grid-row: 1; border-radius: 10px; }
 .calc { grid-column: 2; grid-row: 1 / span 2; }
 .pair { grid-column: 1; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pressure-panel { grid-column: 1 / -1; }
 .table-panel { grid-column: 1 / -1; }
 .download { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 14px 16px; margin-bottom: 14px; }
 .download h3 { font-size: 1rem; margin: 0 0 10px; }
@@ -316,7 +319,7 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
     <div class="readout" style="--c: var(--o2)"><div class="name">O₂</div><div class="value num"><span id="vO2">—</span><span class="unit">%</span></div></div>
     <div class="readout" style="--c: var(--temp)"><div class="name">Temperature</div><div class="value num"><span id="vTemp">—</span><span class="unit">°C</span></div></div>
     <div class="readout" style="--c: var(--rh)"><div class="name">Humidity</div><div class="value num"><span id="vRh">—</span><span class="unit">%RH</span></div></div>
-    <div class="readout" style="--c: var(--accent)"><div class="name">Pressure</div><div class="value num"><span id="vPressure">—</span><span class="unit">kPa</span></div></div>
+    <div class="readout" style="--c: var(--pressure)"><div class="name">Pressure</div><div class="value num"><span id="vPressure">—</span><span class="unit">kPa</span></div></div>
     <p class="readouts-foot" id="lastTime">Pembacaan terakhir: belum ada</p>
   </section>
 
@@ -415,6 +418,10 @@ table.data tbody tr:nth-child(even) { background: var(--surface-tint); }
       <section class="panel">
         <div class="panel-head"><h2>Relative humidity</h2><span class="hint">%RH</span></div>
         <div class="chart-box"><canvas id="rhChart" role="img" aria-label="Relative humidity chart over time"></canvas></div>
+      </section>
+      <section class="panel pressure-panel">
+        <div class="panel-head"><h2>Pressure</h2><span class="hint">kPa</span></div>
+        <div class="chart-box"><canvas id="pressureChart" role="img" aria-label="Pressure chart over time"></canvas></div>
       </section>
     </div>
 
@@ -767,7 +774,7 @@ function demoApi(p) {
 let theme = {};
 function readTheme() {
   const cs = getComputedStyle(document.documentElement);
-  for (const k of ["ink", "muted", "line", "grid", "co2", "o2", "temp", "rh", "accent", "sel-fill", "surface"]) {
+  for (const k of ["ink", "muted", "line", "grid", "co2", "o2", "temp", "rh", "pressure", "accent", "sel-fill", "surface"]) {
     theme[k] = cs.getPropertyValue(`--${k}`).trim();
   }
 }
@@ -916,10 +923,10 @@ function baseOptions(yScales, unitFor) {
     }
   };
 }
-function yScale(position, color, title, grid = true) {
+function yScale(position, color, title, grid = true, allowNegative = false) {
   return {
     position, grace: "3%",
-    afterDataLimits: (s) => { if (s.min < 0) s.min = 0; },
+    afterDataLimits: (s) => { if (!allowNegative && s.min < 0) s.min = 0; },
     title: { display: true, text: title, color },
     ticks: { color, maxTicksLimit: 7 },
     grid: { color: theme.grid, display: grid }, border: { color: theme.line }
@@ -932,6 +939,7 @@ function createCharts() {
     if (label.startsWith("CO")) return `${fmt(y, 0)} ppm`;
     if (label.startsWith("O")) return `${fmt(y, 2)} %`;
     if (label === "Temperature") return `${fmt(y, 2)} °C`;
+    if (label === "Pressure") return `${fmt(y, 1)} kPa`;
     return `${fmt(y, 1)} %RH`;
   };
   charts.gas = new Chart($("gasChart"), {
@@ -954,6 +962,11 @@ function createCharts() {
     type: "line",
     data: { datasets: [lineDs("RH", theme.rh, "y")] },
     options: baseOptions({ y: yScale("left", theme.rh, "%RH") }, unit)
+  });
+  charts.pressure = new Chart($("pressureChart"), {
+    type: "line",
+    data: { datasets: [lineDs("Pressure", theme.pressure, "y")] },
+    options: baseOptions({ y: yScale("left", theme.pressure, "kPa", true, true) }, unit)
   });
   for (const c of Object.values(charts)) attachDrag(c);
 }
@@ -1004,6 +1017,9 @@ function renderCharts() {
   g.data.datasets[3].data = fit && fit.o2 ? fit.o2.line : [];
   charts.temp.data.datasets[0].data = series(state.rows, "temp", min, max);
   charts.rh.data.datasets[0].data = series(state.rows, "rh", min, max);
+  const pressureSeries = series(state.rows, "pressure", min, max);
+  charts.pressure.data.datasets[0].data = pressureSeries;
+  charts.pressure.data.datasets[0].pointRadius = pressureSeries.filter((p) => p.y != null && isFinite(p.y)).length === 1 ? 3 : 0;
   for (const c of Object.values(charts)) {
     c.options.scales.x.min = min;
     c.options.scales.x.max = max;
